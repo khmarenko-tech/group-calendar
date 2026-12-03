@@ -39,7 +39,7 @@ const MONTHS_GEN = ["января", "февраля", "марта", "апрел�
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const REPEAT = { none: "Разово", daily: "Каждый день", weekly: "Каждую неделю", monthly: "Каждый месяц", yearly: "Каждый год" };
 const STATUS = { idea: "Идея", confirmed: "Будет", cancelled: "Нет" };
-const MARK = { can: "Могу", cannot: "Нет", maybe: "Может" };
+const MARK = { can: "Могу", cannot: "Не могу", maybe: "Вопрос" };
 const COLORS = {
   blue: "Синий",
   green: "Зелёный",
@@ -94,6 +94,7 @@ const state = {
   error: "",
   busy: false,
   profile: null,
+  calendars: [],
   group: null,
   members: [],
   concerts: [],
@@ -106,6 +107,9 @@ const state = {
 
 let userUnsub = null;
 let groupUnsubs = [];
+let calendarUnsubs = [];
+let watchedCalendars = "";
+let recovering = false;
 let currentGroupId = null;
 const root = document.getElementById("app");
 
@@ -160,6 +164,26 @@ function markChipText(absence) {
   return short;
 }
 
+function nearbyCalendars() {
+  return state.calendars.filter((item) => item.id && item.id !== state.profile?.groupId);
+}
+
+function nearbyRows(day) {
+  const rows = [];
+  nearbyCalendars().forEach((calendar) => {
+    (calendar.concerts || []).filter((concert) => concertCovers(concert, day)).forEach((concert) => {
+      rows.push(`${calendar.name} · ${concert.title}`);
+    });
+    (calendar.absences || []).filter((absence) => absenceCovers(absence, day)).forEach((absence) => {
+      const person = (calendar.members || []).find((member) => member.uid === absence.uid);
+      const name = (person?.displayName || "Кто-то").split(" ")[0];
+      const word = absence.status === "cannot" ? "не может" : absence.status === "maybe" ? "может быть" : "может";
+      rows.push(`${calendar.name} · ${name} ${word}`);
+    });
+  });
+  return rows;
+}
+
 function chipsOn(day) {
   const events = state.concerts.filter((c) => concertCovers(c, day)).map((c) => ({
     kind: "event",
@@ -182,7 +206,19 @@ function chipsOn(day) {
       tone: absence.status,
     });
   });
-  return events.concat(marks);
+  const behind = [];
+  nearbyCalendars().forEach((calendar) => {
+    (calendar.concerts || []).filter((concert) => concertCovers(concert, day)).forEach((concert) => {
+      behind.push({ kind: "behind", text: concert.title, tone: "behind" });
+    });
+    (calendar.absences || []).filter((absence) => absenceCovers(absence, day)).forEach((absence) => {
+      const person = (calendar.members || []).find((member) => member.uid === absence.uid);
+      const name = (person?.displayName || "Кто-то").split(" ")[0];
+      const word = absence.status === "cannot" ? "не может" : absence.status === "maybe" ? "может быть" : "может";
+      behind.push({ kind: "behind", text: `${name} ${word}`, tone: "behind" });
+    });
+  });
+  return events.concat(marks, behind);
 }
 
 function daysInMonth(year, month) { return new Date(year, month + 1, 0).getDate(); }
@@ -358,6 +394,134 @@ function mapAuthError(err) {
   return err?.message || "Не получилось";
 }
 
+function calendarIdsOf(data) {
+  const stored = Array.isArray(data.groupIds)
+    ? data.groupIds.filter((id) => typeof id === "string" && id)
+    : [];
+  const active = data.groupId || null;
+  const ids = stored.slice();
+  if (active && !ids.includes(active)) ids.unshift(active);
+  return { active, ids };
+}
+
+function clearCalendars() {
+  calendarUnsubs.forEach((unsub) => unsub());
+  calendarUnsubs = [];
+  watchedCalendars = "";
+  state.calendars = [];
+}
+
+function watchCalendars(ids) {
+  const key = ids.join(",");
+  if (key === watchedCalendars) return;
+  calendarUnsubs.forEach((unsub) => unsub());
+  calendarUnsubs = [];
+  watchedCalendars = key;
+  state.calendars = ids.map((id) => {
+    const previous = state.calendars.find((item) => item.id === id);
+    return {
+      id,
+      name: previous?.name || "Календарь",
+      concerts: previous?.concerts || [],
+      absences: previous?.absences || [],
+      members: previous?.members || [],
+    };
+  });
+  const patch = (id, fields) => {
+    state.calendars = state.calendars.map((item) => (item.id === id ? { ...item, ...fields } : item));
+    render();
+  };
+  ids.forEach((id) => {
+    calendarUnsubs.push(onSnapshot(doc(db, "groups", id), (snap) => {
+      patch(id, { name: snap.exists() ? (snap.data().name || "Календарь") : "Календарь" });
+    }));
+    calendarUnsubs.push(onSnapshot(collection(db, "groups", id, "concerts"), (snap) => {
+      patch(id, {
+        concerts: snap.docs.map((item) => {
+          const data = item.data();
+          return {
+            id: item.id,
+            title: data.title || "",
+            date: data.date,
+            endDate: data.endDate || data.date,
+            status: data.status || "confirmed",
+            repeat: data.repeat || "none",
+            repeatUntil: data.repeatUntil || null,
+            color: data.color || "",
+            exceptDates: data.exceptDates || [],
+          };
+        }),
+      });
+    }));
+    calendarUnsubs.push(onSnapshot(collection(db, "groups", id, "absences"), (snap) => {
+      patch(id, {
+        absences: snap.docs.map((item) => {
+          const data = item.data();
+          return {
+            id: item.id,
+            uid: data.uid,
+            start: data.startDate,
+            end: data.endDate || data.startDate,
+            status: data.status,
+          };
+        }),
+      });
+    }));
+    calendarUnsubs.push(onSnapshot(collection(db, "groups", id, "members"), (snap) => {
+      patch(id, { members: snap.docs.map((item) => ({ uid: item.id, displayName: item.data().displayName || "" })) });
+    }));
+  });
+}
+
+async function switchCalendar(groupId) {
+  if (!state.profile || !groupId || groupId === state.profile.groupId) return;
+  const ids = Array.from(new Set([...(state.profile.groupIds || []), groupId])).slice(0, 12);
+  await updateDoc(doc(db, "users", state.profile.uid), { groupId, groupIds: ids });
+}
+
+async function joinCalendar(code) {
+  const normalized = code.trim().toUpperCase();
+  if (normalized.length !== 6) throw new Error("Код из 6 символов");
+  const snap = await getDoc(doc(db, "inviteCodes", normalized));
+  if (!snap.exists()) throw new Error("Такого кода нет");
+  const groupId = snap.data().groupId;
+  if (!groupId) throw new Error("Такого кода нет");
+  const memberRef = doc(db, "groups", groupId, "members", state.profile.uid);
+  if (!(state.profile.groupIds || []).includes(groupId)) {
+    try {
+      await setDoc(memberRef, {
+        displayName: state.profile.displayName,
+        email: state.profile.email,
+        role: "member",
+        usedCode: normalized,
+        joinedAt: Date.now(),
+      });
+    } catch (error) {
+      const member = await getDoc(memberRef).catch(() => null);
+      if (!member?.exists()) throw error;
+    }
+  }
+  const ids = Array.from(new Set([...(state.profile.groupIds || []), groupId])).slice(0, 12);
+  await updateDoc(doc(db, "users", state.profile.uid), { groupId, groupIds: ids });
+}
+
+async function recoverActive(ids) {
+  if (recovering || !state.profile) return;
+  recovering = true;
+  try {
+    const uid = state.profile.uid;
+    const alive = [];
+    for (const id of ids) {
+      const member = await getDoc(doc(db, "groups", id, "members", uid)).catch(() => null);
+      if (member?.exists()) alive.push(id);
+    }
+    if (alive.length) await updateDoc(doc(db, "users", uid), { groupId: alive[0], groupIds: alive });
+    else await updateDoc(doc(db, "users", uid), { groupId: deleteField(), groupIds: [] });
+  } finally {
+    recovering = false;
+  }
+}
+
 function clearGroup() {
   groupUnsubs.forEach((u) => u());
   groupUnsubs = [];
@@ -421,6 +585,8 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) {
     state.screen = "auth";
     state.profile = null;
+    state.calendars = [];
+    clearCalendars();
     state.group = null;
     state.members = [];
     state.concerts = [];
@@ -440,17 +606,26 @@ onAuthStateChanged(auth, async (user) => {
     }
     userUnsub = onSnapshot(ref, (docSnap) => {
       const data = docSnap.data() || {};
+      const calendars = calendarIdsOf(data);
       state.profile = {
         uid: user.uid,
         email: data.email || user.email || "",
         displayName: data.displayName || "Участник",
-        groupId: data.groupId || null,
+        groupId: calendars.active,
+        groupIds: calendars.ids,
       };
-      if (state.profile.groupId) {
+      if (calendars.active) {
         state.screen = "app";
-        listenGroup(state.profile.groupId);
+        listenGroup(calendars.active);
+        watchCalendars(calendars.ids);
+        if (!Array.isArray(data.groupIds)) {
+          updateDoc(ref, { groupIds: calendars.ids }).catch(() => {});
+        }
+      } else if (calendars.ids.length) {
+        recoverActive(calendars.ids);
       } else {
         clearGroup();
+        clearCalendars();
         state.screen = "gate";
         state.group = null;
       }
@@ -749,20 +924,10 @@ root.addEventListener("submit", (e) => {
       }
     });
   }
-  if (kind === "join") {
+  if (kind === "join" || kind === "join-more") {
     run(async () => {
-      const code = formVal(form, "code").trim().toUpperCase();
-      if (code.length !== 6) throw new Error("Код из 6 символов");
-      const snap = await getDoc(doc(db, "inviteCodes", code));
-      if (!snap.exists()) throw new Error("Такого кода нет");
-      const groupId = snap.data().groupId;
-      await setDoc(doc(db, "groups", groupId, "members", state.profile.uid), {
-        displayName: state.profile.displayName,
-        email: state.profile.email,
-        role: "member",
-        usedCode: code,
-      });
-      await updateDoc(doc(db, "users", state.profile.uid), { groupId });
+      await joinCalendar(formVal(form, "code"));
+      if (kind === "join-more") state.modal = null;
     });
   }
   if (kind === "event") {
@@ -808,10 +973,16 @@ root.addEventListener("click", (e) => {
   if (action === "auth-up") { state.authMode = "up"; state.error = ""; render(); }
   if (action === "auth-reset") { state.authMode = "reset"; state.error = ""; render(); }
   if (action === "out") run(() => signOut(auth));
+  if (action === "switch") run(() => switchCalendar(node.dataset.id));
+  if (action === "add-calendar") { state.modal = { type: "add-calendar" }; state.error = ""; render(); }
   if (action === "prev") { state.month = addMonths(state.month, -1); render(); }
   if (action === "next") { state.month = addMonths(state.month, 1); render(); }
   if (action === "today") { state.month = startOfMonth(new Date()); state.selected = todayIso(); render(); }
-  if (action === "pick") { state.selected = node.dataset.day; render(); }
+  if (action === "pick") {
+    if (state.selected === node.dataset.day) return;
+    state.selected = node.dataset.day;
+    render();
+  }
   if (action === "event-new") {
     state.modal = { type: "event", draft: { date: state.selected, endDate: state.selected, status: "confirmed", repeat: "none" } };
     render();
@@ -994,7 +1165,7 @@ function renderGate() {
     <div class="center">
       <form class="card" data-form="join">
         <h1>Код группы</h1>
-        <p class="lead">Введите код из приложения, чтобы видеть те же даты.</p>
+        <p class="lead">Введите код из приложения, чтобы видеть те же даты. Потом можно открыть ещё один календарь.</p>
         <label>Код</label>
         <input name="code" maxlength="6" placeholder="ABC123" required>
         <p class="error">${esc(state.error)}</p>
@@ -1016,6 +1187,12 @@ function renderCalendar() {
       <div class="brand-line">
         <strong>${esc(state.group?.name || "Календарь группы")}</strong>
         <span class="hint">${esc(state.profile.displayName)}</span>
+      </div>
+      <div class="calendar-switch">
+        ${(state.calendars.length ? state.calendars : [{ id: state.profile.groupId, name: state.group?.name || "Календарь" }]).map((calendar) => `
+          <button type="button" class="chip ${calendar.id === state.profile.groupId ? "current" : ""}" data-action="switch" data-id="${esc(calendar.id)}">${esc(calendar.name)}</button>
+        `).join("")}
+        <button type="button" class="chip" data-action="add-calendar">Ещё календарь</button>
       </div>
       <div class="month-switch">
         <button class="icon-btn" data-action="prev" aria-label="Предыдущий месяц">‹</button>
@@ -1042,19 +1219,16 @@ function renderCalendar() {
     <div class="board">
       ${cells.map(({ day, outside }) => {
         const chips = chipsOn(day);
-        const extra = chips.length - 4;
-        const visible = chips.slice(0, 4);
         return `
           <div class="cell ${outside ? "out" : ""} ${isOff(day) ? "off" : ""} ${day === todayIso() ? "today" : ""} ${day === state.selected ? "selected" : ""}" data-action="pick" data-day="${day}">
             <span class="n">${Number(day.slice(-2))}</span>
             ${officialDay(day)?.kind === "holiday" ? `<span class="holiday">${esc(officialDay(day).title)}</span>` : ""}
-            <div class="chips">
-              ${visible.map((chip) => {
-                const canOpen = chip.kind === "event" || chip.uid === state.profile.uid;
+            <div class="chips" data-day="${day}">
+              ${chips.map((chip) => {
+                const canOpen = chip.kind !== "behind" && (chip.kind === "event" || chip.uid === state.profile.uid);
                 const action = chip.kind === "event" ? "event-edit" : "mark-edit";
                 return `<button type="button" class="plaque ${chip.tone}" ${canOpen ? `data-action="${action}" data-id="${chip.id}" data-day="${day}"` : "disabled"}>${esc(chip.text)}</button>`;
               }).join("")}
-              ${extra > 0 ? `<span class="more">+${extra}</span>` : ""}
             </div>
           </div>`;
       }).join("")}
@@ -1170,7 +1344,25 @@ function renderApp() {
     ${state.modal?.type === "event" ? renderEventModal() : ""}
     ${state.modal?.type === "delete-series" ? renderDeleteSeries() : ""}
     ${state.modal?.type === "mark" ? renderMarkModal() : ""}
-    ${state.modal?.type === "import" ? renderImportModal() : ""}`;
+    ${state.modal?.type === "import" ? renderImportModal() : ""}
+    ${state.modal?.type === "add-calendar" ? renderAddCalendar() : ""}`;
+}
+
+function renderAddCalendar() {
+  return `
+    <div class="overlay" data-action="close">
+      <form class="dialog" data-form="join-more" data-stop="1">
+        <h2>Другой календарь</h2>
+        <p class="lead">Введите код. Этот календарь откроется, и вы сможете отмечать даты уже там.</p>
+        <label>Код</label>
+        <input name="code" maxlength="6" placeholder="ABC123" required>
+        <p class="error">${esc(state.error)}</p>
+        <div class="actions">
+          <button class="primary" ${state.busy ? "disabled" : ""}>Открыть</button>
+          <button type="button" class="ghost" data-action="close">Закрыть</button>
+        </div>
+      </form>
+    </div>`;
 }
 
 function renderImportModal() {
@@ -1221,10 +1413,96 @@ function renderImportModal() {
 }
 
 function render() {
+  const chipScroll = [...document.querySelectorAll(".chips")].map((el) => [el.dataset.day, el.scrollTop]);
   if (state.screen === "boot") root.innerHTML = `<div class="center"><p class="hint">Загрузка…</p></div>`;
   else if (state.screen === "auth") root.innerHTML = renderAuth();
   else if (state.screen === "gate") root.innerHTML = renderGate();
   else root.innerHTML = renderApp();
+  chipScroll.forEach(([day, top]) => {
+    const el = document.querySelector(`.chips[data-day="${day}"]`);
+    if (el) el.scrollTop = top;
+  });
+}
+
+function isNewYearSeason(date = new Date()) {
+  const month = date.getMonth();
+  const day = date.getDate();
+  return month === 11 || (month === 0 && day <= 14);
+}
+
+function mountNewYear() {
+  if (!isNewYearSeason() || document.querySelector(".ny")) return;
+  const glyphs = ["❅", "❆", "❄"];
+  const flakes = [
+    [4, 22, 12, -1, 18], [12, 28, 16, -6, 46], [20, 16, 11, -3, 72], [28, 24, 18, -9, 24],
+    [36, 18, 13, -2, 80], [44, 30, 17, -7, 12], [52, 16, 10, -4, 58], [60, 26, 15, -8, 36],
+    [68, 18, 12, -1, 88], [76, 28, 19, -5, 20], [84, 16, 11, -3, 64], [92, 24, 16, -10, 42],
+    [8, 20, 14, -6, 30], [32, 22, 18, -4, 52], [58, 18, 12, -8, 16], [70, 26, 15, -2, 40],
+  ];
+  const icicles = Array.from({ length: 26 }, (_, index) => 14 + ((index * 17) % 22));
+  const layer = document.createElement("div");
+  layer.className = "ny";
+  layer.setAttribute("aria-hidden", "true");
+  layer.innerHTML = `
+    <div class="snow">
+      ${flakes.map(([x, size, duration, delay, rest], index) => `<span class="flake" style="--x:${x}%;--s:${size}px;--d:${duration}s;--delay:${delay}s;--rest:${rest}%"><span>${glyphs[index % glyphs.length]}</span></span>`).join("")}
+    </div>
+    <div class="icicles">
+      ${icicles.map((height, index) => `<span style="--h:${height}px;--i:${index}"></span>`).join("")}
+    </div>
+    <div class="xmas-scene">
+      <i class="xmas-glow"></i>
+      <div class="xmas-tree">
+        <i class="xmas-star"></i>
+        <span class="xmas-tier t1"></span>
+        <span class="xmas-tier t2"></span>
+        <span class="xmas-tier t3"></span>
+        <i class="bauble r"></i>
+        <i class="bauble y"></i>
+        <i class="bauble p"></i>
+        <i class="bauble b"></i>
+        <i class="bauble g"></i>
+        <i class="trunk"></i>
+      </div>
+      <i class="xmas-pad"></i>
+      <i class="xmas-gift lean"></i>
+      <i class="xmas-gift front"></i>
+    </div>`;
+  document.body.appendChild(layer);
+  dripIcicles();
+}
+
+function dripIcicles() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const spikes = [...document.querySelectorAll(".icicles span")];
+  if (!spikes.length) return;
+  let last = -1;
+  let busy = false;
+  const dropOne = () => {
+    if (busy) return;
+    let index = Math.floor(Math.random() * spikes.length);
+    if (index === last) index = (index + 1) % spikes.length;
+    last = index;
+    const spike = spikes[index];
+    busy = true;
+    spike.classList.add("drop");
+    spike.addEventListener("animationend", () => {
+      const next = 14 + Math.round(Math.random() * 18);
+      spike.style.transition = "none";
+      spike.style.height = "0px";
+      spike.classList.remove("drop");
+      requestAnimationFrame(() => {
+        spike.style.transition = "height 1.15s ease";
+        requestAnimationFrame(() => {
+          spike.style.height = `${next}px`;
+          busy = false;
+        });
+      });
+    }, { once: true });
+  };
+  window.setTimeout(dropOne, 1200);
+  window.setInterval(dropOne, 3400);
 }
 
 render();
+mountNewYear();

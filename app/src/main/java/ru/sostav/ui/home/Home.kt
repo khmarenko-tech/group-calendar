@@ -72,9 +72,11 @@ fun Home(profile: Profile, onSignOut: () -> Unit) {
     LaunchedEffect(profile.displayName) {
         data.myName = profile.displayName
     }
-    LaunchedEffect(profile.groupId) {
-        val groupId = profile.groupId ?: return@LaunchedEffect
-        runCatching { Graph.groups.heal(profile.uid, groupId) }
+    LaunchedEffect(profile.uid, profile.groupId, profile.groupIds) {
+        runCatching { Graph.groups.ensureMembership(profile.uid) }
+    }
+    LaunchedEffect(profile.calendarIds()) {
+        data.watchCalendars(profile.calendarIds())
     }
     LaunchedEffect(profile.uid) {
         if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -162,7 +164,12 @@ fun Home(profile: Profile, onSignOut: () -> Unit) {
                 )
             }
             composable("group") {
-                GroupScreen(data = data, onSignOut = onSignOut, onInbox = { nav.navigate("inbox") })
+                GroupScreen(
+                    profile = profile,
+                    data = data,
+                    onSignOut = onSignOut,
+                    onInbox = { nav.navigate("inbox") },
+                )
             }
             composable("inbox") {
                 InboxScreen(

@@ -35,6 +35,7 @@ import ru.sostav.BuildConfig
 import ru.sostav.data.Graph
 import ru.sostav.data.Member
 import ru.sostav.data.MemberRole
+import ru.sostav.data.Profile
 import ru.sostav.data.userMessage
 import ru.sostav.ui.GroupDataViewModel
 import ru.sostav.ui.components.ConfirmDialog
@@ -43,7 +44,7 @@ import ru.sostav.ui.update.rememberUpdateViewModel
 import java.util.Locale
 
 @Composable
-fun GroupScreen(data: GroupDataViewModel, onSignOut: () -> Unit, onInbox: () -> Unit) {
+fun GroupScreen(profile: Profile, data: GroupDataViewModel, onSignOut: () -> Unit, onInbox: () -> Unit) {
     val group = data.group
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -55,6 +56,8 @@ fun GroupScreen(data: GroupDataViewModel, onSignOut: () -> Unit, onInbox: () -> 
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmCode by rememberSaveable { mutableStateOf(false) }
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    var extraName by rememberSaveable { mutableStateOf("") }
+    var extraCode by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = data.members.find { it.uid == selectedId }
     val collator = java.text.Collator.getInstance(Locale.forLanguageTag("ru"))
@@ -67,13 +70,14 @@ fun GroupScreen(data: GroupDataViewModel, onSignOut: () -> Unit, onInbox: () -> 
             Text("Группа", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             InboxButton(data.unread, onInbox)
         }
+        Text(group?.name?.ifBlank { null } ?: "Этот календарь", style = MaterialTheme.typography.titleMedium)
         Text(
             group?.inviteCode.orEmpty().ifBlank { "······" },
             fontSize = 32.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 4.sp,
         )
-        Text("Код приглашения. Человек вводит его после регистрации.", style = MaterialTheme.typography.bodyMedium)
+        Text("Код этого календаря. Его отправляют тем, кого нужно сюда добавить.", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
@@ -98,6 +102,77 @@ fun GroupScreen(data: GroupDataViewModel, onSignOut: () -> Unit, onInbox: () -> 
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) { Text("Отправить") }
         }
+        Text("Мои календари", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Нажмите другой календарь, чтобы открыть его. Отметки и события там свои.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        data.calendars.forEach { calendar ->
+            val current = calendar.id == data.groupId
+            OutlinedButton(
+                onClick = {
+                    if (current) return@OutlinedButton
+                    scope.launch {
+                        runCatching { Graph.groups.switchTo(data.uid, calendar.id) }
+                            .onFailure { error = it.userMessage(); message = null }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(if (current) "${calendar.name} · открыт" else calendar.name)
+            }
+        }
+        OutlinedTextField(
+            value = extraCode,
+            onValueChange = { extraCode = it.uppercase().take(6) },
+            label = { Text("Код другого календаря") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(
+            onClick = {
+                val currentCode = group?.inviteCode.orEmpty()
+                if (extraCode.isNotBlank() && extraCode == currentCode) {
+                    error = "Это код календаря, который уже открыт. Нужен код другого."
+                    message = null
+                    return@OutlinedButton
+                }
+                scope.launch {
+                    runCatching { Graph.groups.join(profile, extraCode) }
+                        .onSuccess {
+                            extraCode = ""
+                            message = "Календарь открыт. Отметки теперь ставятся в нём."
+                            error = null
+                        }
+                        .onFailure { error = it.userMessage(); message = null }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("Войти по коду") }
+        if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+        if (!message.isNullOrBlank()) Text(message.orEmpty(), color = MaterialTheme.colorScheme.secondary)
+        OutlinedTextField(
+            value = extraName,
+            onValueChange = { extraName = it.take(59) },
+            label = { Text("Название нового календаря") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    runCatching { Graph.groups.createGroup(profile, extraName) }
+                        .onSuccess {
+                            extraName = ""
+                            message = "Календарь создан"
+                            error = null
+                        }
+                        .onFailure { error = it.userMessage(); message = null }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("Создать календарь") }
         if (data.isAdmin) {
             OutlinedButton(
                 onClick = { confirmCode = true },
@@ -211,12 +286,12 @@ fun GroupScreen(data: GroupDataViewModel, onSignOut: () -> Unit, onInbox: () -> 
     if (confirmLeave) {
         ConfirmDialog(
             title = "Выйти из группы?",
-            body = "Ваши отметки «могу / не могу» будут удалены. Войти снова можно по коду.",
+            body = "Вы выйдете только из этого календаря. Отметки в нём удалятся. Остальные календари останутся.",
             confirm = "Выйти",
             onConfirm = {
                 confirmLeave = false
                 scope.launch {
-                    runCatching { Graph.groups.leave(data.groupId, data.members, data.uid) }
+                    runCatching { Graph.groups.leave(data.groupId, data.members, profile) }
                         .onFailure { error = it.userMessage() }
                 }
             },

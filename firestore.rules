@@ -30,6 +30,35 @@ service cloud.firestore {
       return !data.keys().hasAny(["groupId"]) || data.groupId == null;
     }
 
+    function calendarListOk(data) {
+      return !data.keys().hasAny(["groupIds"])
+        || (data.groupIds is list && data.groupIds.size() <= 12);
+    }
+
+    function activeCalendarOk(data) {
+      return !data.keys().hasAny(["groupId"])
+        || data.groupId == null
+        || (
+          data.groupId is string
+          && data.groupId.size() > 0
+          && data.groupId.size() < 80
+          && exists(memberPath(data.groupId, request.auth.uid))
+          && (
+            !data.keys().hasAny(["groupIds"])
+            || data.groupIds.hasAny([data.groupId])
+          )
+        );
+    }
+
+    function clearedOnlyIfLeft() {
+      return !(
+        noGroup(request.resource.data)
+        && resource.data.keys().hasAny(["groupId"])
+        && resource.data.groupId is string
+        && exists(memberPath(resource.data.groupId, request.auth.uid))
+      );
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn()
@@ -42,28 +71,11 @@ service cloud.firestore {
         (
           request.auth.uid == uid
           && request.resource.data.email == resource.data.email
-          && request.resource.data.diff(resource.data).changedKeys().hasOnly(["displayName", "groupId"])
+          && request.resource.data.diff(resource.data).changedKeys().hasOnly(["displayName", "groupId", "groupIds"])
           && validName(request.resource.data.displayName)
-          && (
-            (noGroup(request.resource.data) && noGroup(resource.data))
-            || (
-              request.resource.data.keys().hasAny(["groupId"])
-              && resource.data.keys().hasAny(["groupId"])
-              && request.resource.data.groupId == resource.data.groupId
-            )
-            || (
-              noGroup(resource.data)
-              && request.resource.data.keys().hasAny(["groupId"])
-              && request.resource.data.groupId is string
-              && exists(memberPath(request.resource.data.groupId, uid))
-            )
-            || (
-              noGroup(request.resource.data)
-              && resource.data.keys().hasAny(["groupId"])
-              && resource.data.groupId is string
-              && !exists(memberPath(resource.data.groupId, uid))
-            )
-          )
+          && calendarListOk(request.resource.data)
+          && activeCalendarOk(request.resource.data)
+          && clearedOnlyIfLeft()
         )
         || (
           request.auth.uid != uid
@@ -126,8 +138,7 @@ service cloud.firestore {
         && validName(request.resource.data.name)
         && request.resource.data.inviteCode is string
         && request.resource.data.inviteCode.size() == 6
-        && request.resource.data.openAdminSlot == true
-        && noGroup(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
+        && request.resource.data.openAdminSlot == true;
       allow update: if isAdmin(groupId)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.diff(resource.data).changedKeys().hasOnly(["name", "inviteCode", "openAdminSlot"])
@@ -146,7 +157,6 @@ service cloud.firestore {
           && request.auth.uid == memberId
           && validName(request.resource.data.displayName)
           && request.resource.data.email is string
-          && noGroup(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
           && (
             (
               request.resource.data.role == "admin"

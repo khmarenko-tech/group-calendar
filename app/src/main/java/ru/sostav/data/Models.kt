@@ -8,7 +8,11 @@ data class Profile(
     val email: String,
     val displayName: String,
     val groupId: String?,
-)
+    val groupIds: List<String> = emptyList(),
+) {
+    fun calendarIds(): List<String> =
+        (listOfNotNull(groupId) + groupIds).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+}
 
 data class GroupInfo(
     val id: String,

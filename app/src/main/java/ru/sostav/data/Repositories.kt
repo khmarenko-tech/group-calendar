@@ -216,7 +216,7 @@ class GroupRepository {
             memberCreated = true
             inviteRef.set(mapOf("groupId" to groupRef.id, "groupName" to title)).await()
             inviteCreated = true
-            db.collection("users").document(uid).update("groupId", groupRef.id).await()
+            attach(uid, groupRef.id)
             runCatching { groupRef.update("openAdminSlot", false).await() }
         } catch (error: Exception) {
             if (inviteCreated) runCatching { inviteRef.delete().await() }
@@ -240,19 +240,49 @@ class GroupRepository {
         if (!snap.exists()) throw AppException("Такого кода нет")
         val groupId = snap.getString("groupId") ?: throw AppException("Такого кода нет")
         val memberRef = db.collection("groups").document(groupId).collection("members").document(profile.uid)
+        val already = runCatching { memberRef.get().await() }.getOrNull()
+        if (already != null && already.exists()) {
+            attach(profile.uid, groupId)
+            return
+        }
         memberRef.set(memberData(profile, MemberRole.MEMBER, code)).await()
         try {
-            db.collection("users").document(profile.uid).update("groupId", groupId).await()
+            attach(profile.uid, groupId)
         } catch (error: Exception) {
             runCatching { memberRef.delete().await() }
             throw error
         }
     }
 
-    suspend fun heal(uid: String, groupId: String) {
+    suspend fun switchTo(uid: String, groupId: String) {
+        val snap = db.collection("users").document(uid).get().await()
+        val profile = snap.toProfile(uid)
+        if (profile.groupId == groupId) return
         val member = db.collection("groups").document(groupId).collection("members").document(uid).get().await()
-        if (!member.exists()) {
-            db.collection("users").document(uid).update("groupId", FieldValue.delete()).await()
+        if (!member.exists()) throw AppException("Вас нет в этом календаре")
+        attach(uid, groupId)
+    }
+
+    suspend fun ensureMembership(uid: String) {
+        val snap = db.collection("users").document(uid).get().await()
+        if (!snap.exists()) return
+        val profile = snap.toProfile(uid)
+        val ids = profile.calendarIds()
+        if (ids.isEmpty()) return
+        val alive = ids.filter { id ->
+            val member = runCatching {
+                db.collection("groups").document(id).collection("members").document(uid).get().await()
+            }.getOrNull()
+            member != null && member.exists()
+        }
+        val nextActive = profile.groupId?.takeIf { it in alive } ?: alive.firstOrNull()
+        val sameList = profile.groupIds.size == alive.size && profile.groupIds.containsAll(alive)
+        if (nextActive == profile.groupId && sameList && (nextActive == null || nextActive in profile.groupIds)) return
+        val user = db.collection("users").document(uid)
+        if (nextActive == null) {
+            user.update(mapOf("groupId" to FieldValue.delete(), "groupIds" to emptyList<String>())).await()
+        } else {
+            user.update(mapOf("groupId" to nextActive, "groupIds" to alive)).await()
         }
     }
 
@@ -299,18 +329,32 @@ class GroupRepository {
         }
         deleteAbsences(groupId, targetUid)
         db.collection("groups").document(groupId).collection("members").document(targetUid).delete().await()
-        db.collection("users").document(targetUid).update("groupId", FieldValue.delete()).await()
     }
 
-    suspend fun leave(groupId: String, members: List<Member>, uid: String) {
+    suspend fun leave(groupId: String, members: List<Member>, profile: Profile) {
+        val uid = profile.uid
         val me = members.find { it.uid == uid } ?: throw AppException("Вас нет в группе")
         val admins = members.count { it.role == MemberRole.ADMIN }
         if (me.role == MemberRole.ADMIN && admins <= 1) {
             throw AppException("Вы единственный админ. Сначала назначьте другого")
         }
+        val remaining = profile.calendarIds().filter { it != groupId }
+        if (profile.groupId == groupId && remaining.isNotEmpty()) {
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "groupId" to remaining.first(),
+                    "groupIds" to (remaining + groupId).distinct(),
+                ),
+            ).await()
+        }
         deleteAbsences(groupId, uid)
         db.collection("groups").document(groupId).collection("members").document(uid).delete().await()
-        db.collection("users").document(uid).update("groupId", FieldValue.delete()).await()
+        val user = db.collection("users").document(uid)
+        if (remaining.isEmpty()) {
+            user.update(mapOf("groupId" to FieldValue.delete(), "groupIds" to emptyList<String>())).await()
+        } else {
+            user.update("groupIds", remaining).await()
+        }
     }
 
     suspend fun renameMe(groupId: String, uid: String, name: String) {
@@ -331,6 +375,12 @@ class GroupRepository {
             chunk.forEach { batch.delete(it.reference) }
             batch.commit().await()
         }
+    }
+
+    private suspend fun attach(uid: String, groupId: String) {
+        val snap = db.collection("users").document(uid).get().await()
+        val ids = (snap.toProfile(uid).calendarIds() + groupId).distinct().take(12)
+        db.collection("users").document(uid).update(mapOf("groupId" to groupId, "groupIds" to ids)).await()
     }
 
     private fun memberData(profile: Profile, role: MemberRole, usedCode: String?): Map<String, Any> {
@@ -697,6 +747,7 @@ private fun DocumentSnapshot.toProfile(uid: String) = Profile(
     email = getString("email").orEmpty(),
     displayName = getString("displayName")?.ifBlank { null } ?: "Участник",
     groupId = getString("groupId")?.takeIf { it.isNotBlank() },
+    groupIds = (get("groupIds") as? List<*>)?.mapNotNull { (it as? String)?.takeIf { id -> id.isNotBlank() } }.orEmpty(),
 )
 
 private fun DocumentSnapshot.toMember(): Member? {

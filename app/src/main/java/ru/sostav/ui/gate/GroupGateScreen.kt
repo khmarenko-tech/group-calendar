@@ -87,7 +87,7 @@ fun GroupGateScreen(profile: Profile, onSignOut: () -> Unit, model: GateViewMode
     ) {
         Text("Здравствуйте, ${profile.displayName}", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Создайте группу или войдите по коду. Один аккаунт — одна группа.",
+            "Создайте календарь или войдите по коду. Потом можно добавить ещё один и переключаться между ними.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import com.google.firebase.firestore.FirebaseFirestoreException
 import ru.sostav.data.Graph
 import ru.sostav.data.GroupInfo
 import ru.sostav.data.Member
@@ -22,6 +23,14 @@ import ru.sostav.logic.SeriesCut
 import ru.sostav.logic.allDayParts
 import ru.sostav.logic.exactDay
 import java.time.LocalDate
+
+data class NearbyCalendar(
+    val id: String,
+    val name: String,
+    val concerts: List<Concert> = emptyList(),
+    val absences: List<Absence> = emptyList(),
+    val members: List<Member> = emptyList(),
+)
 
 class GroupDataViewModel : ViewModel() {
     var group by mutableStateOf<GroupInfo?>(null)
@@ -40,12 +49,20 @@ class GroupDataViewModel : ViewModel() {
     var myName by mutableStateOf("")
     var groupId by mutableStateOf("")
         private set
+    var calendars by mutableStateOf<List<GroupInfo>>(emptyList())
+        private set
+    var nearby by mutableStateOf<List<NearbyCalendar>>(emptyList())
+        private set
+
+    fun otherCalendars(): List<NearbyCalendar> = nearby.filter { it.id != groupId && it.id.isNotBlank() }
     val me: Member? get() = members.find { it.uid == uid }
     val isAdmin: Boolean get() = me?.role == MemberRole.ADMIN
     val unread: Int get() = notices.count { !it.read }
 
     private var startedKey: String? = null
     private var job: Job? = null
+    private var calendarJob: Job? = null
+    private var calendarKey: String? = null
 
     fun start(groupId: String, userId: String, name: String) {
         this.groupId = groupId
@@ -57,19 +74,78 @@ class GroupDataViewModel : ViewModel() {
         startedKey = key
         job = viewModelScope.launch {
             launch {
-                Graph.groups.observeGroup(groupId).catch { error = it.userMessage() }.collect { group = it }
+                Graph.groups.observeGroup(groupId).catch { noteAccess(it, userId) }.collect { group = it }
             }
             launch {
-                Graph.groups.observeMembers(groupId).catch { error = it.userMessage() }.collect { members = it }
+                Graph.groups.observeMembers(groupId).catch { noteAccess(it, userId) }.collect { members = it }
             }
             launch {
-                Graph.schedule.absences(groupId).catch { error = it.userMessage() }.collect { absences = it }
+                Graph.schedule.absences(groupId).catch { noteAccess(it, userId) }.collect { absences = it }
             }
             launch {
-                Graph.schedule.concerts(groupId).catch { error = it.userMessage() }.collect { concerts = it }
+                Graph.schedule.concerts(groupId).catch { noteAccess(it, userId) }.collect { concerts = it }
             }
             launch {
                 Graph.schedule.notices(userId).catch { error = it.userMessage() }.collect { notices = it }
+            }
+        }
+    }
+
+    private fun noteAccess(error: Throwable, userId: String) {
+        this.error = error.userMessage()
+        val denied = error is FirebaseFirestoreException &&
+            error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        if (denied) {
+            viewModelScope.launch { runCatching { Graph.groups.ensureMembership(userId) } }
+        }
+    }
+
+    fun watchCalendars(ids: List<String>) {
+        val key = ids.joinToString(",")
+        if (calendarKey == key && calendarJob?.isActive == true) return
+        calendarJob?.cancel()
+        calendarKey = key
+        if (ids.isEmpty()) {
+            calendars = emptyList()
+            nearby = emptyList()
+            return
+        }
+        calendarJob = viewModelScope.launch {
+            val names = ids.associateWith { id ->
+                calendars.find { it.id == id }?.name?.ifBlank { null } ?: "Календарь"
+            }.toMutableMap()
+            val concerts = ids.associateWith { emptyList<Concert>() }.toMutableMap()
+            val absences = ids.associateWith { emptyList<Absence>() }.toMutableMap()
+            val people = ids.associateWith { emptyList<Member>() }.toMutableMap()
+            fun publish() {
+                calendars = ids.map { id -> GroupInfo(id, names[id] ?: "Календарь", "") }
+                nearby = ids.map { id ->
+                    NearbyCalendar(
+                        id = id,
+                        name = names[id] ?: "Календарь",
+                        concerts = concerts[id].orEmpty(),
+                        absences = absences[id].orEmpty(),
+                        members = people[id].orEmpty(),
+                    )
+                }
+            }
+            publish()
+            ids.forEach { id ->
+                launch {
+                    Graph.groups.observeGroup(id).catch { }.collect { info ->
+                        names[id] = info?.name?.ifBlank { null } ?: "Календарь"
+                        publish()
+                    }
+                }
+                launch {
+                    Graph.schedule.concerts(id).catch { }.collect { concerts[id] = it; publish() }
+                }
+                launch {
+                    Graph.schedule.absences(id).catch { }.collect { absences[id] = it; publish() }
+                }
+                launch {
+                    Graph.groups.observeMembers(id).catch { }.collect { people[id] = it; publish() }
+                }
             }
         }
     }

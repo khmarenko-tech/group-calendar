@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState as rememberRowScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -33,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +51,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import ru.sostav.data.Graph
+import ru.sostav.data.userMessage
 import ru.sostav.logic.Availability
 import ru.sostav.logic.absenceLabel
 import ru.sostav.logic.OfficialKind
@@ -58,6 +64,7 @@ import ru.sostav.logic.monthGrid
 import ru.sostav.logic.officialDay
 import ru.sostav.logic.winningAbsence
 import ru.sostav.ui.GroupDataViewModel
+import ru.sostav.ui.NearbyCalendar
 import ru.sostav.ui.components.ChoiceButtons
 import ru.sostav.ui.components.StripeRow
 import ru.sostav.ui.components.availabilityDot
@@ -82,6 +89,7 @@ private data class DayChip(
     val absenceStatus: Availability? = null,
     val colorKey: String = "",
     val holiday: Boolean = false,
+    val behind: Boolean = false,
 )
 
 @Composable
@@ -98,6 +106,7 @@ fun CalendarScreen(
     val month = YearMonth.parse(monthText)
     val selected = runCatching { LocalDate.parse(selectedText) }.getOrDefault(LocalDate.now())
     val today = LocalDate.now()
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -123,6 +132,34 @@ fun CalendarScreen(
                         if (data.unread > 0) Badge { Text(data.unread.coerceAtMost(9).toString()) }
                     }) {
                         Icon(Icons.Filled.Notifications, contentDescription = "Уведомления")
+                    }
+                }
+            }
+            if (data.calendars.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberRowScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    data.calendars.forEach { calendar ->
+                        val current = calendar.id == data.groupId
+                        TextButton(
+                            onClick = {
+                                if (current) return@TextButton
+                                scope.launch {
+                                    runCatching { Graph.groups.switchTo(data.uid, calendar.id) }
+                                        .onFailure { data.error = it.userMessage() }
+                                }
+                            },
+                        ) {
+                            Text(
+                                calendar.name,
+                                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
             }
@@ -177,13 +214,12 @@ fun CalendarScreen(
                                         }
                                     },
                                     onChip = { chip ->
-                                        if (!chip.holiday) {
-                                            if (chip.event) {
-                                                onOpenConcert(chip.id, day)
-                                            } else {
-                                                val mine = data.absences.find { it.id == chip.id && it.uid == data.uid }
-                                                if (mine != null) onEditAbsence(chip.id)
-                                            }
+                                        if (chip.behind || chip.holiday) return@DayCell
+                                        if (chip.event) {
+                                            onOpenConcert(chip.id, day)
+                                        } else {
+                                            val mine = data.absences.find { it.id == chip.id && it.uid == data.uid }
+                                            if (mine != null) onEditAbsence(chip.id)
                                         }
                                     },
                                 )
@@ -232,7 +268,37 @@ private fun chipsOn(data: GroupDataViewModel, day: LocalDate): List<DayChip> {
             DayChip(absence.id, absenceLabel(absence, name), event = false, absenceStatus = absence.status)
         }
         .distinctBy { it.text.lowercase() }
-    return listOfNotNull(holiday) + events + marks
+    val behind = data.otherCalendars().flatMap { calendar -> behindChips(calendar, day) }
+    return listOfNotNull(holiday) + events + marks + behind
+}
+
+private fun visibleChips(chips: List<DayChip>): List<DayChip> {
+    val holiday = chips.filter { it.holiday }
+    val front = chips.filter { !it.holiday && !it.behind }
+    val behind = chips.filter { it.behind }
+    val room = (3 - holiday.size).coerceAtLeast(0)
+    val shownBehind = if (front.isEmpty()) behind.take(room) else behind.take(1.coerceAtMost(room))
+    val shownFront = front.take(room - shownBehind.size)
+    return holiday + shownFront + shownBehind
+}
+
+private fun behindChips(calendar: NearbyCalendar, day: LocalDate): List<DayChip> {
+    val events = concertsOn(calendar.concerts, day).map { concert ->
+        DayChip(concert.id, concert.title, event = true, behind = true)
+    }
+    val marks = calendar.absences
+        .filter { it.covers(day) }
+        .map { absence ->
+            val name = calendar.members.find { it.uid == absence.uid }?.displayName?.substringBefore(" ") ?: "Кто-то"
+            val word = when (absence.status) {
+                Availability.CANNOT -> "не может"
+                Availability.MAYBE -> "может быть"
+                Availability.CAN -> "может"
+            }
+            DayChip(absence.id, "$name $word", event = false, behind = true)
+        }
+        .distinctBy { it.text.lowercase() }
+    return events + marks
 }
 
 @Composable
@@ -280,14 +346,16 @@ private fun DayCell(
                 )
             }
         }
-        val visible = chips.take(3)
+        val visible = visibleChips(chips)
         visible.forEach { chip ->
             val background = when {
+                chip.behind -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
                 chip.holiday -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
                 chip.event && chip.status != null -> eventFill(chip.colorKey, chip.status)
                 else -> markColor(chip.absenceStatus)
             }
             val foreground = when {
+                chip.behind -> MaterialTheme.colorScheme.onSurfaceVariant
                 chip.holiday -> MaterialTheme.colorScheme.error
                 chip.event && chip.status != null -> eventOn(chip.colorKey, chip.status)
                 else -> markOnColor(chip.absenceStatus)
@@ -298,7 +366,7 @@ private fun DayCell(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(3.dp))
                     .background(background)
-                    .clickable { onChip(chip) }
+                    .then(if (chip.behind) Modifier else Modifier.clickable { onChip(chip) })
                     .padding(horizontal = 3.dp, vertical = 1.dp),
                 color = foreground,
                 maxLines = 1,
@@ -315,6 +383,25 @@ private fun DayCell(
                 modifier = Modifier.padding(start = 2.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun nearbyRows(data: GroupDataViewModel, date: LocalDate): List<String> {
+    return data.otherCalendars().flatMap { calendar ->
+        val events = concertsOn(calendar.concerts, date).map { concert ->
+            "${calendar.name} · ${concert.title}"
+        }
+        val marks = calendar.absences.filter { it.covers(date) }.map { absence ->
+            val name = calendar.members.find { it.uid == absence.uid }?.displayName ?: "Кто-то"
+            val word = when (absence.status) {
+                Availability.CANNOT -> "не может"
+                Availability.MAYBE -> "может быть"
+                Availability.CAN -> "может"
+            }
+            "${calendar.name} · $name $word"
+        }
+        events + marks
     }
 }
 
@@ -385,7 +472,8 @@ private fun DayAgenda(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        if (dayConcerts.isEmpty() && dayMarks.isEmpty()) {
+        val nearbyRows = nearbyRows(data, date)
+        if (dayConcerts.isEmpty() && dayMarks.isEmpty() && nearbyRows.isEmpty()) {
             Text(
                 "В этот день пока пусто",
                 style = MaterialTheme.typography.bodyLarge,
@@ -412,6 +500,14 @@ private fun DayAgenda(
                 onClick = { if (absence.uid == data.uid) onEditAbsence(absence.id) },
             )
         }
+        nearbyRows.forEach { row ->
+            Text(
+                row,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
         val exact = exactDay(data.absences, data.uid, date)
         val winningMine = winningAbsence(data.absences, data.uid, date)
         Column(
@@ -432,8 +528,8 @@ private fun DayAgenda(
                 ChoiceButtons(
                     options = listOf(
                         "Могу" to (exact?.status == Availability.CAN),
-                        "Нет" to (exact?.status == Availability.CANNOT),
-                        "Может" to (exact?.status == Availability.MAYBE),
+                        "Не могу" to (exact?.status == Availability.CANNOT),
+                        "Вопрос" to (exact?.status == Availability.MAYBE),
                     ),
                     onSelect = { index ->
                         val status = listOf(Availability.CAN, Availability.CANNOT, Availability.MAYBE)[index]
