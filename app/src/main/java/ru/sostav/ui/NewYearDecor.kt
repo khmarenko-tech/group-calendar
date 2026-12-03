@@ -178,15 +178,16 @@ private fun Icicles(modifier: Modifier, reduceMotion: Boolean) {
                     local < 1.25f -> angle = sin(local / 1.25f * Math.PI * 3).toFloat() * 12f
                     local < 2.45f -> {
                         val fall = (local - 1.25f) / 1.2f
-                        drop = fall * size.height * 0.9f
-                        angle = 20f * fall
+                        drop = fall * fall * size.height * 0.92f
+                        angle = 8f * fall
                         if (fall > 0.82f) alpha *= (1f - fall) / 0.18f
                     }
                     else -> height = base * ((local - 2.45f) / (cycle - 2.45f))
                 }
             }
             val left = index * step + step * 0.15f
-            val pivot = Offset(left + step * 0.35f, 0f)
+            val centerX = left + step * 0.35f
+            val pivot = if (drop == 0f) Offset(centerX, 0f) else Offset(centerX, drop + height * 0.5f)
             rotate(angle, pivot) {
                 val path = Path().apply {
                     moveTo(left, drop)

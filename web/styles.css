@@ -306,16 +306,17 @@ textarea { min-height: 88px; resize: vertical; }
 }
 .icicles span.drop {
   transition: none;
+  transform-origin: top center;
   animation: icicle-drop 2.4s linear forwards;
 }
 @keyframes icicle-drop {
-  0% { transform: rotate(0deg); opacity: 1; }
-  14% { transform: rotate(9deg); opacity: 1; }
-  28% { transform: rotate(-11deg); opacity: 1; }
-  42% { transform: rotate(8deg); opacity: 1; }
-  52% { transform: rotate(0deg) translateY(0); opacity: 1; }
-  90% { transform: translateY(88vh) rotate(18deg); opacity: 1; }
-  100% { transform: translateY(110vh) rotate(28deg); opacity: 0; }
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  14% { transform: translateY(0) rotate(9deg); opacity: 1; }
+  28% { transform: translateY(0) rotate(-11deg); opacity: 1; }
+  42% { transform: translateY(0) rotate(8deg); opacity: 1; }
+  52% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  90% { transform: translateY(88vh) rotate(6deg); opacity: 1; }
+  100% { transform: translateY(110vh) rotate(8deg); opacity: 0; }
 }
 .flake {
   position: absolute;
