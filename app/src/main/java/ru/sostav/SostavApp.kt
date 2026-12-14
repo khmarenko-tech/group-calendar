@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import ru.sostav.widget.WidgetSync
 
 class SostavApp : Application() {
     override fun onCreate() {
@@ -12,6 +13,7 @@ class SostavApp : Application() {
         if (BuildConfig.FIREBASE_CONFIGURED) {
             FirebaseApp.initializeApp(this)
             FirebaseAuth.getInstance().setLanguageCode("ru")
+            WidgetSync.startIfPlaced(this)
         }
         val channel = NotificationChannel(
             "sostav",

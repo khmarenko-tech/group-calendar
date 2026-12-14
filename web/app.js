@@ -1449,24 +1449,6 @@ function mountNewYear() {
     </div>
     <div class="icicles">
       ${icicles.map((height, index) => `<span style="--h:${height}px;--i:${index}"></span>`).join("")}
-    </div>
-    <div class="xmas-scene">
-      <i class="xmas-glow"></i>
-      <div class="xmas-tree">
-        <i class="xmas-star"></i>
-        <span class="xmas-tier t1"></span>
-        <span class="xmas-tier t2"></span>
-        <span class="xmas-tier t3"></span>
-        <i class="bauble r"></i>
-        <i class="bauble y"></i>
-        <i class="bauble p"></i>
-        <i class="bauble b"></i>
-        <i class="bauble g"></i>
-        <i class="trunk"></i>
-      </div>
-      <i class="xmas-pad"></i>
-      <i class="xmas-gift lean"></i>
-      <i class="xmas-gift front"></i>
     </div>`;
   document.body.appendChild(layer);
   dripIcicles();

@@ -9,12 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,11 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.isActive
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -35,7 +27,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlin.math.cos
 import kotlin.math.sin
@@ -76,7 +67,6 @@ fun NewYearDecor() {
     val reduceMotion = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp
     Box(
         Modifier
             .fillMaxSize()
@@ -84,7 +74,6 @@ fun NewYearDecor() {
     ) {
         if (reduceMotion) Snow(progress = 0f, frozen = true) else FallingSnow()
         Icicles(Modifier.fillMaxSize(), reduceMotion)
-        Tree(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = bottom).size(width = 156.dp, height = 148.dp))
     }
 }
 
@@ -197,84 +186,6 @@ private fun Icicles(modifier: Modifier, reduceMotion: Boolean) {
                 }
                 drawPath(path, color.copy(alpha = alpha.coerceIn(0f, 1f)))
             }
-        }
-    }
-}
-
-@Composable
-private fun Tree(modifier: Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        fun px(v: Float) = w * v
-        fun py(v: Float) = h * v
-        drawOval(Color.White, Offset(px(0.16f), py(0.84f)), Size(px(0.68f), py(0.14f)))
-        fun gift(left: Float, top: Float, width: Float, height: Float, degrees: Float) {
-            val center = Offset(px(left + width / 2f), py(top + height / 2f))
-            rotate(degrees, center) {
-                drawRoundRect(
-                    Color(0xFFDC2626),
-                    Offset(px(left), py(top)),
-                    Size(px(width), py(height)),
-                    CornerRadius(4f, 4f),
-                )
-                drawRect(
-                    Color(0xFFFBBF24),
-                    Offset(px(left + width / 2f - 0.012f), py(top)),
-                    Size(px(0.024f), py(height)),
-                )
-                drawRect(
-                    Color(0xFFFBBF24),
-                    Offset(px(left), py(top + height * 0.42f)),
-                    Size(px(width), py(height * 0.16f)),
-                )
-            }
-        }
-        gift(0.02f, 0.68f, 0.18f, 0.14f, -16f)
-        gift(0.78f, 0.74f, 0.20f, 0.15f, 0f)
-        drawRoundRect(
-            Color(0xFF92400E),
-            topLeft = Offset(px(0.42f), py(0.86f)),
-            size = Size(px(0.16f), py(0.08f)),
-            cornerRadius = CornerRadius(4f, 4f),
-        )
-        fun layer(top: Float, bottom: Float, inset: Float, color: Color) {
-            val path = Path().apply {
-                moveTo(px(0.5f), py(top))
-                lineTo(px(1f - inset), py(bottom))
-                lineTo(px(inset), py(bottom))
-                close()
-            }
-            drawPath(path, color)
-        }
-        layer(0.42f, 0.70f, 0.18f, Color(0xFF166534))
-        layer(0.26f, 0.56f, 0.26f, Color(0xFF16A34A))
-        layer(0.12f, 0.40f, 0.34f, Color(0xFF4ADE80))
-        val star = Path().apply {
-            moveTo(px(0.50f), py(0.02f))
-            lineTo(px(0.56f), py(0.12f))
-            lineTo(px(0.68f), py(0.12f))
-            lineTo(px(0.58f), py(0.19f))
-            lineTo(px(0.62f), py(0.30f))
-            lineTo(px(0.50f), py(0.23f))
-            lineTo(px(0.38f), py(0.30f))
-            lineTo(px(0.42f), py(0.19f))
-            lineTo(px(0.32f), py(0.12f))
-            lineTo(px(0.44f), py(0.12f))
-            close()
-        }
-        drawPath(star, Color(0xFFFBBF24))
-        listOf(
-            0.38f to 0.36f,
-            0.58f to 0.40f,
-            0.32f to 0.52f,
-            0.62f to 0.56f,
-            0.46f to 0.66f,
-            0.28f to 0.70f,
-            0.70f to 0.68f,
-        ).forEachIndexed { index, (cx, cy) ->
-            val color = listOf(Color(0xFFDC2626), Color(0xFFFBBF24), Color(0xFF2563EB), Color(0xFFF472B6))[index % 4]
-            drawCircle(color, w * 0.045f, Offset(px(cx), py(cy)))
         }
     }
 }

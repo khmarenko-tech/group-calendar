@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Календарь группы</string>
+    <string name="widget_name">Календарь</string>
+    <string name="widget_description">Месяц с событиями группы. Нажатие на день открывает список.</string>
 </resources>

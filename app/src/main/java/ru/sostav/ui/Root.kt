@@ -27,6 +27,8 @@ import ru.sostav.ui.components.PrimaryButton
 import ru.sostav.ui.gate.GroupGateScreen
 import ru.sostav.ui.home.Home
 import ru.sostav.ui.update.UpdatePrompt
+import ru.sostav.ui.update.WhatsNew
+import ru.sostav.widget.WidgetLink
 
 class SessionViewModel : ViewModel() {
     val session = Graph.accounts.observe()
@@ -38,17 +40,21 @@ class SessionViewModel : ViewModel() {
 }
 
 @Composable
-fun Root() {
+fun Root(link: WidgetLink? = null, onLinkHandled: () -> Unit = {}) {
     if (!BuildConfig.FIREBASE_CONFIGURED) {
         SetupScreen()
     } else {
-        AuthenticatedRoot()
+        AuthenticatedRoot(link = link, onLinkHandled = onLinkHandled)
     }
-    UpdatePrompt()
+    if (!WhatsNew()) UpdatePrompt()
 }
 
 @Composable
-private fun AuthenticatedRoot(sessionViewModel: SessionViewModel = viewModel()) {
+private fun AuthenticatedRoot(
+    link: WidgetLink?,
+    onLinkHandled: () -> Unit,
+    sessionViewModel: SessionViewModel = viewModel(),
+) {
     val session by sessionViewModel.session.collectAsState()
     when (val current = session) {
         Session.Loading -> Centered { CircularProgressIndicator() }
@@ -59,7 +65,12 @@ private fun AuthenticatedRoot(sessionViewModel: SessionViewModel = viewModel()) 
             if (groupId == null) {
                 GroupGateScreen(current.profile, onSignOut = sessionViewModel::signOut)
             } else {
-                Home(current.profile, onSignOut = sessionViewModel::signOut)
+                Home(
+                    profile = current.profile,
+                    onSignOut = sessionViewModel::signOut,
+                    link = link,
+                    onLinkHandled = onLinkHandled,
+                )
             }
         }
     }

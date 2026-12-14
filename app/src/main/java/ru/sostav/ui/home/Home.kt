@@ -41,6 +41,7 @@ import ru.sostav.ui.GroupDataViewModel
 import ru.sostav.ui.availability.AbsenceFormScreen
 import ru.sostav.ui.availability.AvailabilityScreen
 import ru.sostav.ui.calendar.CalendarScreen
+import ru.sostav.ui.calendar.DayEventsScreen
 import ru.sostav.ui.concert.ConcertDetailScreen
 import ru.sostav.ui.concert.ConcertFormScreen
 import ru.sostav.ui.concert.ConcertListScreen
@@ -48,6 +49,7 @@ import ru.sostav.ui.concert.YandexImportScreen
 import ru.sostav.ui.group.GroupScreen
 import ru.sostav.ui.inbox.InboxScreen
 import ru.sostav.ui.inbox.UpdatesBanner
+import ru.sostav.widget.WidgetLink
 
 private val tabs = listOf(
     Tab("calendar", "Календарь", Icons.Filled.DateRange),
@@ -59,7 +61,12 @@ private val tabs = listOf(
 private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 @Composable
-fun Home(profile: Profile, onSignOut: () -> Unit) {
+fun Home(
+    profile: Profile,
+    onSignOut: () -> Unit,
+    link: WidgetLink? = null,
+    onLinkHandled: () -> Unit = {},
+) {
     val data: GroupDataViewModel = viewModel()
     val nav = rememberNavController()
     val snack = remember { SnackbarHostState() }
@@ -89,6 +96,16 @@ fun Home(profile: Profile, onSignOut: () -> Unit) {
         val message = data.error ?: return@LaunchedEffect
         snack.showSnackbar(message)
         data.error = null
+    }
+    LaunchedEffect(link) {
+        val current = link ?: return@LaunchedEffect
+        when (current.open) {
+            "day" -> if (current.date.isNotBlank()) {
+                nav.navigate("day/${current.date}") { launchSingleTop = true }
+            }
+            "create" -> nav.navigate("concert-create?date=${current.date}")
+        }
+        onLinkHandled()
     }
 
     val backStack by nav.currentBackStackEntryAsState()
@@ -129,6 +146,19 @@ fun Home(profile: Profile, onSignOut: () -> Unit) {
                 startDestination = "calendar",
                 modifier = Modifier.weight(1f),
             ) {
+            composable(
+                route = "day/{date}",
+                arguments = listOf(navArgument("date") { type = NavType.StringType }),
+            ) { entry ->
+                val date = entry.arguments?.getString("date").orEmpty()
+                DayEventsScreen(
+                    data = data,
+                    date = date,
+                    onBack = { nav.popBackStack() },
+                    onOpen = { id -> nav.navigate("concert/$id?day=$date") },
+                    onCreate = { nav.navigate("concert-create?date=$date") },
+                )
+            }
             composable("calendar") {
                 CalendarScreen(
                     data = data,
