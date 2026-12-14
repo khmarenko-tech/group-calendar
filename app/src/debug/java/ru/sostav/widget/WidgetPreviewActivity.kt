@@ -1,0 +1,98 @@
+package ru.sostav.widget
+
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.graphics.Color
+import android.os.Bundle
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import ru.sostav.logic.Concert
+import ru.sostav.logic.ConcertStatus
+import ru.sostav.logic.DayPart
+import java.time.YearMonth
+
+class WidgetPreviewActivity : ComponentActivity() {
+    private lateinit var host: AppWidgetHost
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WidgetCache.holdPreview = true
+        WidgetCache.signedIn = true
+        WidgetCache.concerts = sampleConcerts()
+        host = AppWidgetHost(this, 2048)
+        host.startListening()
+        val manager = AppWidgetManager.getInstance(this)
+        val widgetId = host.allocateAppWidgetId()
+        val provider = ComponentName(this, CalendarWidgetReceiver::class.java)
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 640)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 360)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 640)
+        }
+        val bound = manager.bindAppWidgetIdIfAllowed(widgetId, provider, options)
+        if (!bound) {
+            setContentView(TextView(this).apply { text = "bind failed $widgetId" })
+            return
+        }
+        manager.updateAppWidgetOptions(widgetId, options)
+        val info = manager.getAppWidgetInfo(widgetId)
+        val hostView: AppWidgetHostView = host.createView(this, widgetId, info)
+        hostView.setAppWidget(widgetId, info)
+        hostView.setPadding(0, 0, 0, 0)
+        val density = resources.displayMetrics.density
+        val width = (360 * density).toInt()
+        val height = (640 * density).toInt()
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(Color.parseColor("#D9E2EC"))
+        frame.addView(hostView, FrameLayout.LayoutParams(width, height))
+        setContentView(frame)
+        lifecycleScope.launch {
+            val glanceId = GlanceAppWidgetManager(this@WidgetPreviewActivity).getGlanceIdBy(widgetId)
+            CalendarWidget().update(this@WidgetPreviewActivity, glanceId)
+        }
+    }
+
+    override fun onDestroy() {
+        host.stopListening()
+        super.onDestroy()
+    }
+}
+
+private fun sampleConcerts(): List<Concert> {
+    val month = YearMonth.now()
+    fun on(day: Int, title: String, color: String) = Concert(
+        id = "preview-$day-$title",
+        title = title,
+        date = month.atDay(day.coerceAtMost(month.lengthOfMonth())),
+        endDate = month.atDay(day.coerceAtMost(month.lengthOfMonth())),
+        part = DayPart.EVENING,
+        city = "Москва",
+        venue = "Клуб",
+        note = "Прогон",
+        status = ConcertStatus.CONFIRMED,
+        createdBy = "",
+        color = color,
+    )
+    return listOf(
+        on(2, "Репетиция", "blue"),
+        on(5, "Репетиция", "blue"),
+        on(8, "Оплата Даня", "purple"),
+        on(12, "Репетиция", "blue"),
+        on(14, "Оплата Даня", "purple"),
+        on(14, "Репетиция", "blue"),
+        on(16, "Репетиция", "blue"),
+        on(19, "Фестиваль", "red"),
+        on(20, "Рок-н-ролл", "orange"),
+        on(23, "Репетиция", "blue"),
+        on(26, "Аренда", "teal"),
+        on(27, "Радио", "green"),
+        on(30, "Репетиция", "blue"),
+    )
+}

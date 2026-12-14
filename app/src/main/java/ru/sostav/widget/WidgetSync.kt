@@ -22,6 +22,7 @@ object WidgetCache {
     @Volatile var groupId: String? = null
     @Volatile var uid: String? = null
     @Volatile var isAdmin: Boolean = false
+    @Volatile var holdPreview: Boolean = false
 }
 
 object WidgetSync {
@@ -41,6 +42,7 @@ object WidgetSync {
 
     @Synchronized
     fun ensure(context: Context) {
+        if (WidgetCache.holdPreview) return
         if (!BuildConfig.FIREBASE_CONFIGURED) return
         if (job?.isActive == true) return
         val app = context.applicationContext

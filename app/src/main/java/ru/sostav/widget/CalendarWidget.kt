@@ -19,6 +19,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -31,6 +32,7 @@ import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -62,6 +64,7 @@ private val palette = listOf("blue", "green", "red", "orange", "purple", "pink",
 
 class CalendarWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
@@ -102,10 +105,7 @@ class CalendarWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 private fun MonthPage(prefs: Preferences) {
     val month = prefs[monthKey]?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: YearMonth.now()
-    val size = LocalSize.current
     val weeks = widgetDays(month).chunked(7)
-    val cellWidth = ((size.width - 8.dp) / 7).coerceAtLeast(18.dp)
-    val rowHeight = ((size.height - 58.dp) / weeks.size.coerceAtLeast(1)).coerceAtLeast(28.dp)
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -118,7 +118,7 @@ private fun MonthPage(prefs: Preferences) {
             weekdays.forEachIndexed { index, label ->
                 Text(
                     label,
-                    modifier = GlanceModifier.width(cellWidth),
+                    modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = if (index >= 5) weekend else muted,
                         fontSize = 10.sp,
@@ -129,15 +129,14 @@ private fun MonthPage(prefs: Preferences) {
             }
         }
         weeks.forEach { week ->
-            Row(modifier = GlanceModifier.fillMaxWidth().height(rowHeight)) {
+            Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 week.forEach { day ->
                     DayCell(
                         day = day,
                         inMonth = day.month == month.month,
                         today = day == LocalDate.now(),
                         lines = linesFor(day, WidgetCache.concerts),
-                        width = cellWidth,
-                        height = rowHeight,
+                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                     )
                 }
             }
@@ -185,8 +184,7 @@ private fun DayCell(
     inMonth: Boolean,
     today: Boolean,
     lines: List<Line>,
-    width: Dp,
-    height: Dp,
+    modifier: GlanceModifier,
 ) {
     val weekendDay = day.dayOfWeek.value >= 6
     val number = when {
@@ -195,9 +193,8 @@ private fun DayCell(
         else -> ink
     }
     Column(
-        modifier = GlanceModifier
-            .width(width)
-            .height(height)
+        modifier = modifier
+            .padding(horizontal = 1.dp)
             .clickable(actionRunCallback<OpenDayAction>(actionParametersOf(dateParam to day.toString()))),
     ) {
         Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
