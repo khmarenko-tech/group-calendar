@@ -21,10 +21,10 @@ class WidgetPreviewActivity : ComponentActivity() {
     private lateinit var host: AppWidgetHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         WidgetCache.holdPreview = true
         WidgetCache.signedIn = true
         WidgetCache.concerts = sampleConcerts()
+        super.onCreate(savedInstanceState)
         host = AppWidgetHost(this, 2048)
         host.startListening()
         val manager = AppWidgetManager.getInstance(this)
@@ -55,6 +55,9 @@ class WidgetPreviewActivity : ComponentActivity() {
         setContentView(frame)
         lifecycleScope.launch {
             val glanceId = GlanceAppWidgetManager(this@WidgetPreviewActivity).getGlanceIdBy(widgetId)
+            WidgetCache.holdPreview = true
+            WidgetCache.signedIn = true
+            WidgetCache.concerts = sampleConcerts()
             CalendarWidget().update(this@WidgetPreviewActivity, glanceId)
         }
     }

@@ -57,6 +57,7 @@ object WidgetSync {
 
     private suspend fun collect(context: Context) {
         Graph.accounts.observe().collectLatest { session ->
+            if (WidgetCache.holdPreview) return@collectLatest
             when (session) {
                 Session.Loading -> Unit
                 Session.SignedOut -> {

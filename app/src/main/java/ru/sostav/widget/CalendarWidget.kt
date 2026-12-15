@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
@@ -44,6 +46,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import ru.sostav.MainActivity
+import ru.sostav.R
 import ru.sostav.logic.Concert
 import ru.sostav.logic.ConcertStatus
 import ru.sostav.logic.OfficialKind
@@ -110,34 +113,42 @@ private fun MonthPage(prefs: Preferences) {
         modifier = GlanceModifier
             .fillMaxSize()
             .background(paper)
-            .cornerRadius(24.dp)
-            .padding(4.dp),
+            .cornerRadius(20.dp)
+            .padding(8.dp),
     ) {
         MonthHeader(month)
-        Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp, top = 2.dp)) {
             weekdays.forEachIndexed { index, label ->
                 Text(
                     label,
                     modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = if (index >= 5) weekend else muted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                     ),
                 )
             }
         }
-        weeks.forEach { week ->
-            Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                week.forEach { day ->
-                    DayCell(
-                        day = day,
-                        inMonth = day.month == month.month,
-                        today = day == LocalDate.now(),
-                        lines = linesFor(day, WidgetCache.concerts),
-                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    )
+        Column(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .defaultWeight()
+                .background(gridLine)
+                .padding(start = 1.dp, top = 1.dp),
+        ) {
+            weeks.forEach { week ->
+                Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                    week.forEach { day ->
+                        DayCell(
+                            day = day,
+                            inMonth = day.month == month.month,
+                            today = day == LocalDate.now(),
+                            lines = linesFor(day, WidgetCache.concerts),
+                            modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+                        )
+                    }
                 }
             }
         }
@@ -150,12 +161,13 @@ private fun MonthHeader(month: YearMonth) {
         modifier = GlanceModifier.fillMaxWidth().padding(bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Mark("‹", actionRunCallback<ShiftMonthAction>(actionParametersOf(deltaKey to -1)))
+        MonthArrow(previous = true, actionRunCallback<ShiftMonthAction>(actionParametersOf(deltaKey to -1)))
         Text(
             shortMonths[month.monthValue - 1],
-            style = TextStyle(color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+            modifier = GlanceModifier.padding(horizontal = 8.dp),
+            style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold),
         )
-        Mark("›", actionRunCallback<ShiftMonthAction>(actionParametersOf(deltaKey to 1)))
+        MonthArrow(previous = false, actionRunCallback<ShiftMonthAction>(actionParametersOf(deltaKey to 1)))
         Box(modifier = GlanceModifier.defaultWeight()) { }
         Mark(
             "+",
@@ -188,39 +200,65 @@ private fun DayCell(
 ) {
     val weekendDay = day.dayOfWeek.value >= 6
     val number = when {
-        !inMonth -> muted
+        !inMonth -> outside
         weekendDay -> weekend
         else -> ink
     }
-    Column(
-        modifier = modifier
-            .padding(horizontal = 1.dp)
-            .clickable(actionRunCallback<OpenDayAction>(actionParametersOf(dateParam to day.toString()))),
+    Box(modifier = modifier.padding(end = 1.dp, bottom = 1.dp)) {
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(paper)
+                .padding(horizontal = 1.dp, vertical = 1.dp)
+                .clickable(actionRunCallback<OpenDayAction>(actionParametersOf(dateParam to day.toString()))),
+        ) {
+            Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    day.dayOfMonth.toString(),
+                    modifier = if (today) {
+                        GlanceModifier.background(todayWash).cornerRadius(8.dp).padding(horizontal = 5.dp, vertical = 1.dp)
+                    } else {
+                        GlanceModifier
+                    },
+                    style = TextStyle(
+                        color = number,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
+            val shown = lines.take(2)
+            shown.forEachIndexed { index, line ->
+                Text(
+                    line.text,
+                    maxLines = if (shown.size == 1 && index == 0) 2 else 1,
+                    style = TextStyle(
+                        color = line.color,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthArrow(previous: Boolean, action: Action) {
+    Box(
+        modifier = GlanceModifier
+            .size(28.dp)
+            .background(arrowWash)
+            .cornerRadius(14.dp)
+            .clickable(action),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(
-                day.dayOfMonth.toString(),
-                modifier = if (today) {
-                    GlanceModifier.background(todayWash).cornerRadius(6.dp).padding(horizontal = 3.dp)
-                } else {
-                    GlanceModifier
-                },
-                style = TextStyle(
-                    color = number,
-                    fontSize = 11.sp,
-                    fontWeight = if (today) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                ),
-            )
-        }
-        val shown = lines.take(2)
-        shown.forEachIndexed { index, line ->
-            Text(
-                line.text,
-                maxLines = if (shown.size == 1 && index == 0) 2 else 1,
-                style = TextStyle(color = line.color, fontSize = 8.sp),
-            )
-        }
+        Image(
+            provider = ImageProvider(if (previous) R.drawable.ic_widget_prev else R.drawable.ic_widget_next),
+            contentDescription = if (previous) "Предыдущий месяц" else "Следующий месяц",
+            modifier = GlanceModifier.size(16.dp),
+        )
     }
 }
 
@@ -531,6 +569,9 @@ private fun solid(color: Long) = androidx.glance.color.ColorProvider(Color(color
 private val paper = solid(0xFFFFFFFF)
 private val ink = solid(0xFF0F172A)
 private val muted = solid(0xFF64748B)
+private val outside = solid(0xFFA3ACB8)
+private val gridLine = solid(0xFFE6EBF1)
+private val arrowWash = solid(0xFFEFF6FF)
 private val weekend = solid(0xFFDC2626)
 private val accent = solid(0xFF1D4ED8)
 private val todayWash = solid(0xFFDBEAFE)
