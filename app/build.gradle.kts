@@ -11,8 +11,8 @@ if (firebaseConfigured) {
     apply(plugin = "com.google.gms.google-services")
 }
 
-val releaseVersion = "1.0.24"
-val releaseCode = 25
+val releaseVersion = "1.0.25"
+val releaseCode = 26
 val keyPropertiesFile = rootProject.file("key.properties")
 val keyProperties = Properties()
 if (keyPropertiesFile.exists()) {

@@ -57,12 +57,16 @@ import ru.sostav.ui.dayMonth
 import ru.sostav.ui.whenLabel
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
-private val shortMonths = arrayOf(
-    "ЯНВ.", "ФЕВ.", "МАРТ", "АПР.", "МАЙ", "ИЮНЬ",
-    "ИЮЛЬ", "АВГ.", "СЕНТ.", "ОКТ.", "НОЯБ.", "ДЕК.",
-)
+private val monthHeading = DateTimeFormatter.ofPattern("LLLL", Locale.forLanguageTag("ru"))
+
+private fun monthLabel(month: YearMonth): String {
+    val name = month.atDay(1).format(monthHeading)
+    return name.replaceFirstChar { it.titlecase(Locale.forLanguageTag("ru")) }
+}
 private val weekdays = arrayOf("ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС")
 private val palette = listOf("blue", "green", "red", "orange", "purple", "pink", "teal", "slate")
 
@@ -164,7 +168,7 @@ private fun MonthHeader(month: YearMonth) {
     ) {
         MonthArrow(previous = true, actionRunCallback<ShiftMonthAction>(actionParametersOf(deltaKey to -1)))
         Text(
-            shortMonths[month.monthValue - 1],
+            monthLabel(month),
             modifier = GlanceModifier.padding(horizontal = 8.dp),
             style = TextStyle(color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold),
         )
