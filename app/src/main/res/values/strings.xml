@@ -3,4 +3,6 @@
     <string name="app_name">Календарь группы</string>
     <string name="widget_name">Календарь</string>
     <string name="widget_description">Месяц с событиями группы. Нажатие на день открывает список.</string>
+    <string name="agenda_widget_name">Ближайшие</string>
+    <string name="agenda_widget_description">Список ближайших событий группы.</string>
 </resources>

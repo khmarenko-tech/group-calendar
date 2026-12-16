@@ -41,6 +41,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -230,13 +231,15 @@ private fun DayCell(
             }
             val shown = lines.take(2)
             shown.forEachIndexed { index, line ->
+                val twoLines = shown.size == 1 && index == 0
                 Text(
-                    line.text,
-                    maxLines = if (shown.size == 1 && index == 0) 2 else 1,
+                    if (twoLines) breakOnSpace(line.text) else line.text,
+                    maxLines = if (twoLines) 2 else 1,
                     style = TextStyle(
                         color = line.color,
-                        fontSize = 8.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily("sans-serif-condensed"),
                     ),
                 )
             }
@@ -490,7 +493,7 @@ private fun Mark(label: String, action: Action) {
 }
 
 @Composable
-private fun SignedOut(open: Action) {
+internal fun SignedOut(open: Action) {
     Box(
         modifier = GlanceModifier.fillMaxSize().background(paper).cornerRadius(24.dp).padding(16.dp).clickable(open),
         contentAlignment = Alignment.Center,
@@ -503,7 +506,7 @@ private fun SignedOut(open: Action) {
 }
 
 @Composable
-private fun openApp(): Action {
+internal fun openApp(): Action {
     val context = LocalContext.current
     return actionStartActivity(
         Intent(context, MainActivity::class.java).apply {
@@ -541,6 +544,12 @@ private fun widgetDays(month: YearMonth): List<LocalDate> {
     return List(count) { start.plusDays(it.toLong()) }
 }
 
+private fun breakOnSpace(text: String): String {
+    val space = text.indexOf(' ')
+    if (space <= 0 || space >= text.length - 1) return text
+    return text.substring(0, space) + "\n" + text.substring(space + 1)
+}
+
 private data class Line(val text: String, val color: androidx.glance.unit.ColorProvider)
 
 private fun linesFor(day: LocalDate, concerts: List<Concert>): List<Line> {
@@ -551,7 +560,7 @@ private fun linesFor(day: LocalDate, concerts: List<Concert>): List<Line> {
     return events + listOfNotNull(holiday?.let { Line(it, holidayInk) })
 }
 
-private fun eventColor(key: String): androidx.glance.unit.ColorProvider = solid(
+internal fun eventColor(key: String): androidx.glance.unit.ColorProvider = solid(
     when (key) {
         "green" -> 0xFF047857
         "red" -> 0xFFB91C1C
@@ -564,11 +573,11 @@ private fun eventColor(key: String): androidx.glance.unit.ColorProvider = solid(
     },
 )
 
-private fun solid(color: Long) = androidx.glance.color.ColorProvider(Color(color), Color(color))
+internal fun solid(color: Long) = androidx.glance.color.ColorProvider(Color(color), Color(color))
 
-private val paper = solid(0xFFFFFFFF)
-private val ink = solid(0xFF0F172A)
-private val muted = solid(0xFF64748B)
+internal val paper = solid(0xFFFFFFFF)
+internal val ink = solid(0xFF0F172A)
+internal val muted = solid(0xFF64748B)
 private val outside = solid(0xFFA3ACB8)
 private val gridLine = solid(0xFFE6EBF1)
 private val arrowWash = solid(0xFFEFF6FF)

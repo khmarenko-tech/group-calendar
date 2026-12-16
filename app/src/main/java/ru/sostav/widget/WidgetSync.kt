@@ -66,7 +66,7 @@ object WidgetSync {
                     WidgetCache.groupId = null
                     WidgetCache.uid = null
                     WidgetCache.isAdmin = false
-                    CalendarWidget().updateAll(context)
+                    refreshPlaced(context)
                 }
                 is Session.Failed -> Unit
                 is Session.Ready -> {
@@ -77,7 +77,7 @@ object WidgetSync {
                     if (groupId.isNullOrBlank()) {
                         WidgetCache.concerts = emptyList()
                         WidgetCache.isAdmin = false
-                        CalendarWidget().updateAll(context)
+                        refreshPlaced(context)
                     } else {
                         coroutineScope {
                             launch {
@@ -90,7 +90,7 @@ object WidgetSync {
                             launch {
                                 Graph.schedule.concerts(groupId).collect { list ->
                                     WidgetCache.concerts = list
-                                    CalendarWidget().updateAll(context)
+                                    refreshPlaced(context)
                                 }
                             }
                         }
@@ -98,5 +98,10 @@ object WidgetSync {
                 }
             }
         }
+    }
+
+    private suspend fun refreshPlaced(context: Context) {
+        CalendarWidget().updateAll(context)
+        AgendaWidget().updateAll(context)
     }
 }

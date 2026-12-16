@@ -29,7 +29,11 @@ class WidgetPreviewActivity : ComponentActivity() {
         host.startListening()
         val manager = AppWidgetManager.getInstance(this)
         val widgetId = host.allocateAppWidgetId()
-        val provider = ComponentName(this, CalendarWidgetReceiver::class.java)
+        val agenda = intent.getStringExtra("mode") == "agenda"
+        val provider = ComponentName(
+            this,
+            if (agenda) AgendaWidgetReceiver::class.java else CalendarWidgetReceiver::class.java,
+        )
         val options = Bundle().apply {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 640)
@@ -58,7 +62,11 @@ class WidgetPreviewActivity : ComponentActivity() {
             WidgetCache.holdPreview = true
             WidgetCache.signedIn = true
             WidgetCache.concerts = sampleConcerts()
-            CalendarWidget().update(this@WidgetPreviewActivity, glanceId)
+            if (intent.getStringExtra("mode") == "agenda") {
+                AgendaWidget().update(this@WidgetPreviewActivity, glanceId)
+            } else {
+                CalendarWidget().update(this@WidgetPreviewActivity, glanceId)
+            }
         }
     }
 
@@ -70,7 +78,7 @@ class WidgetPreviewActivity : ComponentActivity() {
 
 private fun sampleConcerts(): List<Concert> {
     val month = YearMonth.now()
-    fun on(day: Int, title: String, color: String) = Concert(
+    fun on(day: Int, title: String, color: String, start: String = "19:30", end: String = "22:00") = Concert(
         id = "preview-$day-$title",
         title = title,
         date = month.atDay(day.coerceAtMost(month.lengthOfMonth())),
@@ -82,6 +90,8 @@ private fun sampleConcerts(): List<Concert> {
         status = ConcertStatus.CONFIRMED,
         createdBy = "",
         color = color,
+        startTime = start,
+        endTime = end,
     )
     return listOf(
         on(2, "Репетиция", "blue"),

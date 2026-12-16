@@ -82,8 +82,28 @@ fun wireRepeat(value: String?): RepeatPeriod = when (value) {
     else -> RepeatPeriod.NONE
 }
 
+fun clockOrBlank(raw: String): String {
+    val match = Regex("""^(\d{1,2}):(\d{2})$""").matchEntire(raw.trim()) ?: return ""
+    val hour = match.groupValues[1].toInt()
+    val minute = match.groupValues[2].toInt()
+    if (hour !in 0..23 || minute !in 0..59) return ""
+    return "%02d:%02d".format(hour, minute)
+}
+
+fun Concert.clockLabel(): String {
+    val start = clockOrBlank(startTime)
+    val end = clockOrBlank(endTime)
+    return when {
+        start.isBlank() && end.isBlank() -> ""
+        end.isBlank() -> start
+        start.isBlank() -> "до $end"
+        else -> "$start–$end"
+    }
+}
+
 fun Concert.whenLabel(): String {
-    val first = date.ruRange(lastDay)
+    val clock = clockLabel()
+    val first = if (clock.isBlank()) date.ruRange(lastDay) else "${date.ruRange(lastDay)}, $clock"
     if (repeat == RepeatPeriod.NONE) return first
     val until = repeatUntil?.let { " до ${it.ruFull()}" }.orEmpty()
     return "$first · ${repeat.ru()}$until"

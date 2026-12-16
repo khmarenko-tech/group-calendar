@@ -1,5 +1,6 @@
 package ru.sostav.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -44,7 +45,14 @@ internal suspend fun writeWidget(
     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
         prefs.toMutablePreferences().apply(block)
     }
-    CalendarWidget().update(context, glanceId)
+    refreshWidget(context, glanceId)
+}
+
+internal suspend fun refreshWidget(context: Context, glanceId: GlanceId) {
+    val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+    val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)?.provider?.className.orEmpty()
+    if (provider.endsWith("AgendaWidgetReceiver")) AgendaWidget().update(context, glanceId)
+    else CalendarWidget().update(context, glanceId)
 }
 
 internal suspend fun writeWidget(context: Context, appWidgetId: Int, block: MutablePreferences.() -> Unit) {
@@ -93,6 +101,30 @@ class BackToMonthAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         writeWidget(context, glanceId) {
             this[screenKey] = "month"
+            remove(eventKey)
+            remove(confirmKey)
+            remove(errorKey)
+        }
+    }
+}
+
+class OpenAgendaEventAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val id = parameters[eventParam] ?: return
+        writeWidget(context, glanceId) {
+            this[screenKey] = "event"
+            this[eventKey] = id
+            parameters[dateParam]?.let { this[pickedDateKey] = it }
+            remove(confirmKey)
+            remove(errorKey)
+        }
+    }
+}
+
+class BackToAgendaAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        writeWidget(context, glanceId) {
+            this[screenKey] = "list"
             remove(eventKey)
             remove(confirmKey)
             remove(errorKey)

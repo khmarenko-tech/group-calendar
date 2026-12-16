@@ -52,6 +52,7 @@ import ru.sostav.logic.blockingAbsences
 import ru.sostav.logic.daysIn
 import ru.sostav.logic.winningAbsence
 import ru.sostav.ui.GroupDataViewModel
+import ru.sostav.ui.clockOrBlank
 import ru.sostav.ui.whenLabel
 import ru.sostav.ui.components.ChoiceButtons
 import ru.sostav.ui.components.ColorPicker
@@ -291,6 +292,8 @@ class ConcertFormViewModel : ViewModel() {
     var city by mutableStateOf("")
     var venue by mutableStateOf("")
     var note by mutableStateOf("")
+    var startTime by mutableStateOf("")
+    var endTime by mutableStateOf("")
     var status by mutableStateOf(ConcertStatus.IDEA)
     var repeat by mutableStateOf(RepeatPeriod.NONE)
     var repeatUntil by mutableStateOf<LocalDate?>(null)
@@ -307,6 +310,8 @@ class ConcertFormViewModel : ViewModel() {
             city = concert.city
             venue = concert.venue
             note = concert.note
+            startTime = concert.startTime
+            endTime = concert.endTime
             status = concert.status
             repeat = concert.repeat
             repeatUntil = concert.repeatUntil
@@ -373,6 +378,24 @@ fun ConcertFormScreen(
                 if (model.endDate.isBefore(it)) model.endDate = it
             }
             DateField("Конец", model.endDate) { model.endDate = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = model.startTime,
+                    onValueChange = { model.startTime = it.take(5) },
+                    label = { Text("С") },
+                    placeholder = { Text("19:30") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = model.endTime,
+                    onValueChange = { model.endTime = it.take(5) },
+                    label = { Text("До") },
+                    placeholder = { Text("22:00") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Text("Повтор", style = MaterialTheme.typography.labelLarge)
             RepeatPicker(model.repeat) { period ->
                 model.repeat = period
@@ -408,7 +431,7 @@ fun ConcertFormScreen(
             OutlinedTextField(
                 value = model.note,
                 onValueChange = { model.note = it.take(499) },
-                label = { Text("Заметка: время, сбор, что взять") },
+                label = { Text("Заметка") },
                 modifier = Modifier.fillMaxWidth(),
             )
             Text("Цвет", style = MaterialTheme.typography.labelLarge)
@@ -450,6 +473,20 @@ fun ConcertFormScreen(
                         localError = "Конец раньше начала"
                         return@Button
                     }
+                    val startClock = clockOrBlank(model.startTime)
+                    val endClock = clockOrBlank(model.endTime)
+                    if (model.startTime.isNotBlank() && startClock.isBlank()) {
+                        localError = "Начало как 19:30"
+                        return@Button
+                    }
+                    if (model.endTime.isNotBlank() && endClock.isBlank()) {
+                        localError = "Конец как 22:00"
+                        return@Button
+                    }
+                    if (model.date == model.endDate && startClock.isNotBlank() && endClock.isNotBlank() && endClock < startClock) {
+                        localError = "Конец раньше начала"
+                        return@Button
+                    }
                     if (model.repeat != RepeatPeriod.NONE && model.repeatUntil != null && model.repeatUntil!!.isBefore(model.date)) {
                         localError = "Конец повтора раньше начала"
                         return@Button
@@ -469,6 +506,8 @@ fun ConcertFormScreen(
                         repeat = model.repeat,
                         repeatUntil = if (model.repeat == RepeatPeriod.NONE) null else model.repeatUntil,
                         color = model.color,
+                        startTime = startClock,
+                        endTime = endClock,
                     )
                     scope.launch {
                         saving = true

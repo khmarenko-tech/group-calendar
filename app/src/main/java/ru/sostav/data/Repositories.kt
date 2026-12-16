@@ -26,6 +26,7 @@ import ru.sostav.logic.eventColorKeys
 import ru.sostav.logic.Rsvp
 import ru.sostav.logic.allDayParts
 import ru.sostav.logic.activeConcertsInRange
+import ru.sostav.ui.clockOrBlank
 import ru.sostav.ui.dayMonth
 import ru.sostav.ui.wireAvailability
 import ru.sostav.ui.wireConcertStatus
@@ -517,6 +518,10 @@ class ScheduleRepository {
         } else {
             data["exceptDates"] = concert.exceptDates.map { it.toString() }.sorted()
         }
+        val startTime = clockOrBlank(concert.startTime)
+        val endTime = clockOrBlank(concert.endTime)
+        if (startTime.isBlank()) data["startTime"] = FieldValue.delete() else data["startTime"] = startTime
+        if (endTime.isBlank()) data["endTime"] = FieldValue.delete() else data["endTime"] = endTime
         ref.set(data, SetOptions.merge()).await()
         return ref.id
     }
@@ -804,6 +809,8 @@ private fun DocumentSnapshot.toConcert(): Concert? {
         exceptDates = (get("exceptDates") as? List<*>).orEmpty().mapNotNull { raw ->
             runCatching { LocalDate.parse(raw?.toString()) }.getOrNull()
         }.toSet(),
+        startTime = clockOrBlank(getString("startTime").orEmpty()),
+        endTime = clockOrBlank(getString("endTime").orEmpty()),
     )
 }
 

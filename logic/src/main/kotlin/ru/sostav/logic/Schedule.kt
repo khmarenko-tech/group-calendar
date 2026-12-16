@@ -89,6 +89,8 @@ data class Concert(
     val repeatUntil: LocalDate? = null,
     val color: String = "",
     val exceptDates: Set<LocalDate> = emptySet(),
+    val startTime: String = "",
+    val endTime: String = "",
 ) {
     val lastDay: LocalDate get() = if (endDate.isBefore(date)) date else endDate
 
@@ -276,6 +278,34 @@ fun concertsOn(concerts: List<Concert>, date: LocalDate): List<Concert> {
 
 fun concertsOn(concerts: List<Concert>, date: LocalDate, part: DayPart?): List<Concert> {
     return concertsOn(concerts, date)
+}
+
+fun upcomingConcerts(
+    concerts: List<Concert>,
+    from: LocalDate = LocalDate.now(),
+    horizonDays: Int = 120,
+    limit: Int = 10,
+): List<Pair<LocalDate, Concert>> {
+    val result = mutableListOf<Pair<LocalDate, Concert>>()
+    val seen = mutableSetOf<String>()
+    for (offset in 0 until horizonDays) {
+        val day = from.plusDays(offset.toLong())
+        val hits = concertsOn(concerts, day)
+            .filter { it.status != ConcertStatus.CANCELLED && it.title.isNotBlank() }
+            .mapNotNull { concert ->
+                val start = concert.occurrenceStartOn(day) ?: return@mapNotNull null
+                if (start != day && offset != 0) return@mapNotNull null
+                concert to start
+            }
+            .distinctBy { it.first.id + ":" + it.second }
+            .sortedWith(compareBy({ it.first.startTime.ifBlank { "99:99" } }, { it.first.title }))
+        for ((concert, start) in hits) {
+            if (!seen.add(concert.id + ":" + start)) continue
+            result += (if (start == day) day else from) to concert
+            if (result.size >= limit) return result
+        }
+    }
+    return result
 }
 
 fun activeConcertsInRange(concerts: List<Concert>, start: LocalDate, end: LocalDate): List<Concert> {

@@ -147,12 +147,21 @@ function monthBoard(monthDate) {
   return cells;
 }
 
+function clockOrBlank(raw) {
+  const match = String(raw || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return "";
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return "";
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 function timePrefix(note) {
   return (note || "").match(/^(\d{1,2}:\d{2})/)?.[1] || "";
 }
 
 function eventChipText(concert) {
-  const time = timePrefix(concert.note);
+  const time = concert.startTime || timePrefix(concert.note);
   return time ? `${time} ${concert.title}` : concert.title;
 }
 
@@ -551,6 +560,8 @@ function listenGroup(groupId) {
         city: x.city || "",
         venue: x.venue || "",
         note: x.note || "",
+        startTime: x.startTime || "",
+        endTime: x.endTime || "",
         status: x.status || "confirmed",
         createdBy: x.createdBy || "",
         repeat: x.repeat || "none",
@@ -816,6 +827,13 @@ async function saveConcert(draft) {
   if (!title || title.length > 119) throw new Error("Название — от 1 до 119 символов");
   if (draft.endDate < draft.date) throw new Error("Конец раньше начала");
   if ((draft.note || "").length > 499) throw new Error("Заметка длиннее 499 символов");
+  const startTime = clockOrBlank(draft.startTime);
+  const endTime = clockOrBlank(draft.endTime);
+  if ((draft.startTime || "").trim() && !startTime) throw new Error("Начало как 19:30");
+  if ((draft.endTime || "").trim() && !endTime) throw new Error("Конец как 22:00");
+  if (draft.date === (draft.endDate || draft.date) && startTime && endTime && endTime < startTime) {
+    throw new Error("Конец раньше начала");
+  }
   const col = collection(db, "groups", state.profile.groupId, "concerts");
   const ref = draft.id ? doc(col, draft.id) : doc(col);
   const data = {
@@ -838,6 +856,10 @@ async function saveConcert(draft) {
   else data.color = deleteField();
   if (draft.exceptDates && draft.exceptDates.length) data.exceptDates = draft.exceptDates;
   else data.exceptDates = deleteField();
+  if (startTime) data.startTime = startTime;
+  else data.startTime = deleteField();
+  if (endTime) data.endTime = endTime;
+  else data.endTime = deleteField();
   await setDoc(ref, data, { merge: true });
   return ref.id;
 }
@@ -869,6 +891,8 @@ function readEventDraft(form) {
     city: formVal(form, "city"),
     venue: formVal(form, "venue"),
     note: formVal(form, "note"),
+    startTime: formVal(form, "startTime"),
+    endTime: formVal(form, "endTime"),
     status: formVal(form, "status") || "confirmed",
     repeat: formVal(form, "repeat") || "none",
     repeatUntil: formVal(form, "repeatUntil") || null,
@@ -1255,6 +1279,10 @@ function renderEventModal() {
           ${Object.entries(REPEAT).map(([k, v]) => `<option value="${k}" ${ (d.repeat || "none") === k ? "selected" : ""}>${v}</option>`).join("")}
         </select>
         ${repeating ? `<label>До какой даты</label><input type="date" name="repeatUntil" value="${d.repeatUntil || ""}">` : ""}
+        <div class="row">
+          <div><label>С</label><input name="startTime" value="${esc(d.startTime || "")}" placeholder="19:30" maxlength="5"></div>
+          <div><label>До</label><input name="endTime" value="${esc(d.endTime || "")}" placeholder="22:00" maxlength="5"></div>
+        </div>
         <div class="row">
           <div><label>Город</label><input name="city" value="${esc(d.city || "")}"></div>
           <div><label>Площадка</label><input name="venue" value="${esc(d.venue || "")}"></div>
