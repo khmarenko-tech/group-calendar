@@ -48,6 +48,7 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import ru.sostav.MainActivity
 import ru.sostav.R
+import ru.sostav.logic.Availability
 import ru.sostav.logic.Concert
 import ru.sostav.logic.ConcertStatus
 import ru.sostav.logic.OfficialKind
@@ -150,7 +151,7 @@ private fun MonthPage(prefs: Preferences) {
                             day = day,
                             inMonth = day.month == month.month,
                             today = day == LocalDate.now(),
-                            lines = linesFor(day, WidgetCache.concerts),
+                            lines = linesFor(day),
                             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                         )
                     }
@@ -238,11 +239,16 @@ private fun DayCell(
                 val twoLines = shown.size == 1 && index == 0
                 Text(
                     if (twoLines) breakOnSpace(line.text) else line.text,
+                    modifier = if (line.behind) {
+                        GlanceModifier.fillMaxWidth().background(chip).cornerRadius(3.dp)
+                    } else {
+                        GlanceModifier
+                    },
                     maxLines = if (twoLines) 2 else 1,
                     style = TextStyle(
                         color = line.color,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (line.behind) FontWeight.Medium else FontWeight.Bold,
                         fontFamily = FontFamily("sans-serif-condensed"),
                     ),
                 )
@@ -279,6 +285,7 @@ private fun DayPage(prefs: Preferences, widgetId: Int) {
             compareBy<Concert> { it.status == ConcertStatus.CANCELLED }.thenBy { it.title },
         )
     }
+    val behind = if (day == null) emptyList() else behindRows(day)
     val holiday = day?.let { officialDay(it)?.takeIf { mark -> mark.kind != OfficialKind.SHORT }?.title }
     val listHeight = (LocalSize.current.height - 52.dp).coerceAtLeast(80.dp)
     Column(
@@ -301,7 +308,7 @@ private fun DayPage(prefs: Preferences, widgetId: Int) {
                     Text(holiday, style = TextStyle(color = holidayInk, fontSize = 13.sp, fontWeight = FontWeight.Medium))
                 }
             }
-            if (events.isEmpty()) {
+            if (events.isEmpty() && behind.isEmpty()) {
                 item(itemId = 2L) {
                     Text(
                         "В этот день событий нет",
@@ -335,6 +342,15 @@ private fun DayPage(prefs: Preferences, widgetId: Int) {
                     if (subtitle.isNotBlank()) {
                         Text(subtitle, maxLines = 2, style = TextStyle(color = muted, fontSize = 12.sp))
                     }
+                }
+            }
+            items(behind, itemId = { it.title.hashCode().toLong() + it.calendar.hashCode() }) { row ->
+                Column(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(
+                        row.title,
+                        style = TextStyle(color = muted, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    )
+                    Text(row.calendar, maxLines = 1, style = TextStyle(color = muted, fontSize = 12.sp))
                 }
             }
         }
@@ -554,14 +570,40 @@ private fun breakOnSpace(text: String): String {
     return text.substring(0, space) + "\n" + text.substring(space + 1)
 }
 
-private data class Line(val text: String, val color: androidx.glance.unit.ColorProvider)
+private data class Line(
+    val text: String,
+    val color: androidx.glance.unit.ColorProvider,
+    val behind: Boolean = false,
+)
 
-private fun linesFor(day: LocalDate, concerts: List<Concert>): List<Line> {
-    val events = concertsOn(concerts, day)
+private data class BehindRow(val title: String, val calendar: String)
+
+private fun linesFor(day: LocalDate): List<Line> {
+    val events = concertsOn(WidgetCache.concerts, day)
         .filter { it.status != ConcertStatus.CANCELLED && it.title.isNotBlank() }
         .map { Line(it.title, eventColor(it.color)) }
     val holiday = officialDay(day)?.takeIf { it.kind != OfficialKind.SHORT }?.title
-    return events + listOfNotNull(holiday?.let { Line(it, holidayInk) })
+        ?.let { Line(it, holidayInk) }
+    val behind = behindRows(day).map { Line(it.title, muted, behind = true) }
+    return events + behind + listOfNotNull(holiday)
+}
+
+private fun behindRows(day: LocalDate): List<BehindRow> {
+    return WidgetCache.others.flatMap { calendar ->
+        val events = concertsOn(calendar.concerts, day)
+            .filter { it.status != ConcertStatus.CANCELLED && it.title.isNotBlank() }
+            .map { BehindRow(it.title, calendar.name) }
+        val marks = calendar.absences.filter { it.covers(day) }.map { absence ->
+            val name = calendar.names[absence.uid]?.substringBefore(" ")?.ifBlank { null } ?: "Кто-то"
+            val word = when (absence.status) {
+                Availability.CANNOT -> "не может"
+                Availability.MAYBE -> "может быть"
+                Availability.CAN -> "может"
+            }
+            BehindRow("$name $word", calendar.name)
+        }.distinctBy { it.title.lowercase() }
+        events + marks
+    }
 }
 
 internal fun eventColor(key: String): androidx.glance.unit.ColorProvider = solid(

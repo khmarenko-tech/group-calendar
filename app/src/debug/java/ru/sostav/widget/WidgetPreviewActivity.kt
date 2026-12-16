@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import ru.sostav.logic.Absence
+import ru.sostav.logic.Availability
 import ru.sostav.logic.Concert
 import ru.sostav.logic.ConcertStatus
 import ru.sostav.logic.DayPart
@@ -24,6 +26,7 @@ class WidgetPreviewActivity : ComponentActivity() {
         WidgetCache.holdPreview = true
         WidgetCache.signedIn = true
         WidgetCache.concerts = sampleConcerts()
+        WidgetCache.others = sampleOthers()
         super.onCreate(savedInstanceState)
         host = AppWidgetHost(this, 2048)
         host.startListening()
@@ -62,6 +65,7 @@ class WidgetPreviewActivity : ComponentActivity() {
             WidgetCache.holdPreview = true
             WidgetCache.signedIn = true
             WidgetCache.concerts = sampleConcerts()
+            WidgetCache.others = sampleOthers()
             if (intent.getStringExtra("mode") == "agenda") {
                 AgendaWidget().update(this@WidgetPreviewActivity, glanceId)
             } else {
@@ -74,6 +78,41 @@ class WidgetPreviewActivity : ComponentActivity() {
         host.stopListening()
         super.onDestroy()
     }
+}
+
+private fun sampleOthers(): List<OtherCalendar> {
+    val month = YearMonth.now()
+    fun day(number: Int) = month.atDay(number.coerceAtMost(month.lengthOfMonth()))
+    fun event(number: Int, title: String) = Concert(
+        id = "other-$number",
+        title = title,
+        date = day(number),
+        endDate = day(number),
+        part = DayPart.EVENING,
+        city = "",
+        venue = "",
+        note = "",
+        status = ConcertStatus.CONFIRMED,
+        createdBy = "other",
+    )
+    return listOf(
+        OtherCalendar(
+            name = "Соседи",
+            concerts = listOf(event(2, "Запись"), event(9, "Студия")),
+            absences = listOf(
+                Absence(
+                    id = "other-absence",
+                    uid = "sasha",
+                    start = day(11),
+                    end = day(11),
+                    parts = emptySet(),
+                    status = Availability.CANNOT,
+                    note = "",
+                ),
+            ),
+            names = mapOf("sasha" to "Саша"),
+        ),
+    )
 }
 
 private fun sampleConcerts(): List<Concert> {
